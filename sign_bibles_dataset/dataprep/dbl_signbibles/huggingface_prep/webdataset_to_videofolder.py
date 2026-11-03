@@ -283,8 +283,18 @@ def main() -> None:
     if args.upload:
         api = HfApi(token=args.token)
         api.create_repo(args.repo_id, repo_type="dataset", private=not args.public, exist_ok=True)
-        api.upload_large_folder(folder_path=str(args.output_dir), repo_id=args.repo_id, repo_type="dataset")
-        logger.info("Uploaded to https://huggingface.co/datasets/%s", args.repo_id)
+        if args.public:
+            # create_repo(exist_ok=True) leaves an existing repo's visibility unchanged
+            api.update_repo_settings(args.repo_id, private=False, repo_type="dataset")
+        # upload_large_folder was removed in huggingface_hub 2.x; upload_folder handles large files via Xet
+        commit = api.upload_folder(
+            folder_path=str(args.output_dir),
+            repo_id=args.repo_id,
+            repo_type="dataset",
+            commit_message="Upload VideoFolder test sample",
+            ignore_patterns=[".cache/**"],
+        )
+        logger.info("Uploaded: %s", commit.commit_url)
     else:
         logger.info("Check the output, then rerun with --upload")
 

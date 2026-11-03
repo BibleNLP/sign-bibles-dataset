@@ -122,3 +122,23 @@ def test_load_dataset_reads_videos_by_path(tmp_path: Path) -> None:
     stored = ds.cast_column("video", datasets.Video(decode=False))[0]["video"]
     assert stored["bytes"] is None  # video bytes stay out of Arrow
     assert ds[0]["video"].metadata.num_frames == 10
+
+
+def test_upload_uses_existing_hfapi_methods(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest import mock
+
+    import huggingface_hub
+
+    from sign_bibles_dataset.dataprep.dbl_signbibles.huggingface_prep import webdataset_to_videofolder
+
+    # autospec: calling a method that does not exist in the installed huggingface_hub raises AttributeError
+    api = mock.create_autospec(huggingface_hub.HfApi, instance=True)
+    monkeypatch.setattr(webdataset_to_videofolder, "HfApi", mock.Mock(return_value=api))
+    shard_dir = _make_shard_dir(tmp_path / "shard")
+    monkeypatch.setattr(
+        "sys.argv", ["prog", str(shard_dir), str(tmp_path / "out"), "--repo-id", "a/b", "--upload", "--public"]
+    )
+
+    webdataset_to_videofolder.main()
+
+    assert [call[0] for call in api.method_calls] == ["create_repo", "update_repo_settings", "upload_folder"]
