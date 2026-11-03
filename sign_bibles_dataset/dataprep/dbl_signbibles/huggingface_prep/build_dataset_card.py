@@ -1,10 +1,53 @@
+"""Build the README.md dataset card for the bible-nlp/sign-bibles HuggingFace dataset."""
+
 # TODO: add tasks like in https://huggingface.co/datasets/lmms-lab/LLaVA-Video-178K/blob/main/README.md or https://huggingface.co/datasets/racineai/OGC_MEGA_MultiDomain_DocRetrieval/blob/main/README.md or https://huggingface.co/datasets/PKU-Alignment/align-anything/blob/main/README.md, maybe also text-to-video like https://huggingface.co/datasets/nkp37/OpenVid-1M
+import logging
+
+logger = logging.getLogger(__name__)
+
+GITHUB_REPO_URL = "https://github.com/BibleNLP/sign-bibles-dataset"
+LARGE_FILES_ISSUE_URL = f"{GITHUB_REPO_URL}/issues/22"
+ASPECT_RATIO_ISSUE_URL = f"{GITHUB_REPO_URL}/issues/45"
+DATASETS_LARGE_VIDEO_BUG_URL = "https://github.com/huggingface/datasets/issues/7691"
+FULL_WEBDATASET_BOX_URL = "https://udayton.box.com/s/c57vstfv3nz934fcw88k46ndrdfux9d4"
+GLOSSES_README_URL = "https://huggingface.co/datasets/bible-nlp/sign-bibles/blob/main/osb_glosses/README.md"
+PREPRINT_DOI_URL = "https://doi.org/10.21203/rs.3.rs-7918028/v1"
+
+KNOWN_ISSUES_SECTION = f"""## Known Issues
+
+- **Videos larger than 2 GB are not in this repository.** Loading them with `datasets` fails with a PyArrow `ArrowCapacityError` ([huggingface/datasets#7691]({DATASETS_LARGE_VIDEO_BUG_URL})), so they were removed from the uploaded shards. A copy of the full WebDataset, including these videos, is available on [Box]({FULL_WEBDATASET_BOX_URL}). See [BibleNLP/sign-bibles-dataset#22]({LARGE_FILES_ISSUE_URL}).
+- **The Dataset Viewer is not available.** The shards are too large for the Hub's viewer. Stream the dataset instead, as shown under Usage.
+- **Some videos have non-square pixels.** Frames extracted without applying the sample aspect ratio are horizontally squeezed; keypoints computed from such frames may be affected too. See [BibleNLP/sign-bibles-dataset#45]({ASPECT_RATIO_ISSUE_URL}).
+"""
+
+GLOSS_ANNOTATIONS_SECTION = f"""## Gloss Annotations
+
+Timestamped gloss annotations by a Deaf annotator for 10 videos from the American Sign Language subset (679 annotations) are in the [`osb_glosses`]({GLOSSES_README_URL}) folder of this repository (`osb_glosses_v1_4.parquet`, CC BY-SA 4.0).
+"""
+
+CITATION_SECTION = f"""## Citation
+
+If you use this dataset, please cite the preprint ([doi:10.21203/rs.3.rs-7918028/v1]({PREPRINT_DOI_URL})):
+
+```bibtex
+@misc{{leong2026osb,
+  title        = {{Open Sign Bibles ({{OSB}}): An Open-Access Multilingual Sign Language Bibles Dataset}},
+  author       = {{Leong, Colin and Nemecek, Joshua and Raju, Kavitha and Mathew, Joel and Asari, Vijayan and Leong, Elisabeth}},
+  year         = {{2026}},
+  howpublished = {{Research Square preprint}},
+  doi          = {{10.21203/rs.3.rs-7918028/v1}}
+}}
+```
+"""
+
+# Sections inserted before "## License and Attribution". Kept as one string so that
+# update_dataset_card.py can insert exactly the same text into an existing card.
+EXTRA_SECTIONS = f"{KNOWN_ISSUES_SECTION}\n{GLOSS_ANNOTATIONS_SECTION}\n{CITATION_SECTION}"
+
+
 def get_usage() -> str:
-    usage_str = """## Usage (In Progress, untested)
-
-```python
-
-## Usage (Tested on Linux)
+    """Return the Usage section, including a runnable streaming example."""
+    usage_str = """## Usage (Tested on Linux)
 
 Requires installing torchcodec, torchvision
 
@@ -42,10 +85,11 @@ def iterate_over_dataset(language_subset: str, sample_count: int) -> pd.DataFram
         print("Pose Format (https://github.com/sign-language-processing/pose)")
         print(pose)
 
-        # DWPose
-        dwpose = sample["pose-dwpose.npz"]
-        print("DWPose Format")
-        print(type(dwpose))  # dictionary with "frames" as the key, sometimes also "confidences"
+        # DWPose (not present for every sample)
+        if "pose-dwpose.npz" in sample:
+            dwpose = sample["pose-dwpose.npz"]
+            print("DWPose Format")
+            print(type(dwpose))  # dictionary with "frames" as the key, sometimes also "confidences"
 
         # load video
         video = sample["mp4"]
@@ -89,8 +133,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--language-subset",
         type=str,
-        default="ase_small",
-        help="Language subset to download (default: ase_small)",
+        default="ase",
+        help="Language subset to download (default: ase)",
     )
     parser.add_argument("--sample-count", type=int, default=1)
 
@@ -108,21 +152,20 @@ if __name__ == "__main__":
     return usage_str
 
 
-def get_configs_block(configs: list[tuple[str, str]]) -> str:
+def get_configs_block(configs: dict[str, list[str]]) -> str:
     """Generate a YAML block listing configurations per language."""
     lines = ["configs:", "  - config_name: all", "    data_files: '*/*/*.tar'", "    default: true"]
-    print(configs)
-    for _config_name, config_lines in configs.items():
+    logger.debug("Configs: %s", configs)
+    for config_lines in configs.values():
         for config_line in config_lines:
             lines.append(config_line)
-            print(f"Appending {config_line}")
-
-        # lines.append(conf)
+            logger.debug("Appending %s", config_line)
 
     return "\n".join(lines)
 
 
-def get_tags_block():
+def get_tags_block() -> str:
+    """Return the YAML tags block."""
     tags_block = """tags:
 - video
 - bible
@@ -141,7 +184,7 @@ def build_dataset_card_markdown_and_yaml(
     total_sample_count: int,
     languages: set[str],
     projects: set[str],
-    configs: set[tuple[str, str]],
+    configs: dict[str, list[str]],
 ) -> str:
     """Build the dataset card string from metadata."""
     languages_block = "\n".join(f"- {lang}" for lang in sorted(languages))
@@ -158,8 +201,6 @@ datasets:
 ---
 
 # {dataset_name}
-
-**This dataset is still being generated and currently includes only test files**
 
 This dataset contains sign language videos from the Digital Bible Library (DBL), processed for machine learning applications. The dataset is licensed under the Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0).
 
@@ -182,6 +223,7 @@ Each sample contains:
 
 {get_usage()}
 
+{EXTRA_SECTIONS}
 ## License and Attribution
 
 This dataset is derived from the Digital Bible Library (DBL) sign language content.
