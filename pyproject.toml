@@ -9,23 +9,110 @@ authors = [
     { name = "Kavitha Raju", email = "Kavitha.Raju@bridgeconn.com" },
 ]
 readme = "README.md"
+requires-python = ">=3.10"
+# The base install is what the retrieval-task code and the tests need.
+# Everything heavier is an extra, e.g.  pip install -e ".[dataprep,dev]"
 dependencies = [
-    "sign-bibles-dataset",
+    "numpy",
     "pandas",
-    "langcodes[data]",
-    "ruff",
-    "opencv-python",
+    "pyarrow",
     "tqdm",
-    # "mediapipe",
-    "boto3",
     "requests",
-    "bs4",
+    "langcodes[data]",
+]
+
+[project.optional-dependencies]
+# Downloading from DBL and building/uploading the Hugging Face dataset.
+dataprep = [
+    "opencv-python",
+    "boto3",
+    "beautifulsoup4",
+    "python-dotenv",
     "huggingface_hub",
     "webdataset",
-    "sign_language_segmentation @ git+https://github.com/sign-language-processing/segmentation",
-    "sign-language-gloss-utils @ git+https://github.com/cleong110/sign-language-gloss-utils.git",
     "datasets",
+    "pose-format",
+    "pympi-ling",
+    "sign_language_segmentation @ git+https://github.com/sign-language-processing/segmentation",
 ]
+# Verse-reference OCR and the manual-edit tools (huggingface_prep/ocr).
+ocr = [
+    "opencv-python",
+    "easyocr",
+    "pytesseract",
+    "gradio",
+    "streamlit",
+    "matplotlib",
+]
+# DWPose / mask generation (sign_segmentation). The vendored `annotator`
+# package (DWPose) is not on PyPI and must be on PYTHONPATH.
+pose = [
+    "opencv-python",
+    "torch",
+    "matplotlib",
+    "autodistill-yolov8",
+]
+# Indian Sign Language pipeline (dataprep/isl).
+isl = [
+    "opencv-python",
+    "torch",
+    "mediapipe",
+    "ffmpeg-python",
+    "webdavclient3",
+    "boto3",
+    "python-dotenv",
+    "webdataset",
+    "matplotlib",
+    "scikit-learn",
+]
+# Retrieval and sign-spotting tasks.
+tasks = [
+    "datasets",
+    "pose-format",
+    "scipy",
+    "torchvision",
+    "wandb",
+    "jinja2",  # pandas DataFrame.to_latex in the results tables
+    "sign-language-gloss-utils @ git+https://github.com/cleong110/sign-language-gloss-utils.git",
+]
+# Dataset statistics for the paper (data_analysis).
+analysis = [
+    "opencv-python",
+    "datasets",
+    "pose-format",
+    "scikit-learn",
+    "insightface",
+    "deepface",
+    "brisque",
+    "pillow",
+    "matplotlib",
+    "seaborn",
+    "plotly",
+    "altair",
+    "supervenn",
+]
+dev = [
+    "pytest",
+    "ruff",
+    # imported by the code under test
+    "huggingface_hub",
+    "boto3",
+    "datasets",
+    "opencv-python-headless",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["sign_bibles_dataset*"]
+
+[tool.setuptools.package-data]
+"sign_bibles_dataset.dataprep.dbl_signbibles.ebible_utils" = ["data/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 
 [tool.ruff]
@@ -93,10 +180,3 @@ ignore = [
 known-first-party = ["sign_bibles_dataset"]
 
 [tool.ruff.format]
-
-[tool.setuptools]
-packages = [
-    "sign_bibles_dataset",
-    "sign_bibles_dataset.dataprep",
-    "sign_bibles_dataset.tasks",
-]
