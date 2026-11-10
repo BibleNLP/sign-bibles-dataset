@@ -1,6 +1,7 @@
 # vref_lookup.py
 import csv
 import re
+from functools import lru_cache
 from pathlib import Path
 
 BOOK_MAP_PATH = Path(__file__).parent / "data" / "usfm_book_identifiers.csv"
@@ -8,17 +9,13 @@ BOOK_MAP_PATH = Path(__file__).parent / "data" / "usfm_book_identifiers.csv"
 BUNDLED_BIBLE_PATH = Path(__file__).parent / "data" / "eng-engbsb.txt"
 
 
-def load_vref_map(vref_path: str) -> dict[str, int]:    
+def load_vref_map(vref_path: str) -> dict[str, int]:
     with open(vref_path, encoding="utf-8") as f:
         vref_map = {line.strip(): idx for idx, line in enumerate(f) if line.strip()}
-        print(vref_map)
-        print(vref_map["DAN 6:1"])
         if "DAN 5:31" not in vref_map and "DAN 6:1" in vref_map:
             # in some bibles, this is DAN 6:1
             vref_map["DAN 5:31"] = vref_map["DAN 6:1"]
         return vref_map
-
-
 
 
 def load_bible_lines(bible_path: str) -> list[str]:
@@ -26,11 +23,19 @@ def load_bible_lines(bible_path: str) -> list[str]:
         return [line.strip() for line in f]
 
 
+@lru_cache(maxsize=4)
+def _cached_bible_lines(bible_path: Path) -> tuple[str, ...]:
+    return tuple(load_bible_lines(bible_path))
+
+
 def get_bible_verse_by_vref_index(vref_index: int, bible_path: Path | None = None) -> str:
-    if bible_path is None:
-        bible_path = BUNDLED_BIBLE_PATH
-    bible_lines = load_bible_lines(bible_path)
-    if not 0 < vref_index < len(bible_lines):
+    """
+    Text of the verse on line ``vref_index`` of the Bible file (line 0 is GEN 1:1).
+
+    Returns "" for an index outside the file. The file is read once per path.
+    """
+    bible_lines = _cached_bible_lines(Path(bible_path or BUNDLED_BIBLE_PATH))
+    if not 0 <= vref_index < len(bible_lines):
         return ""
     return bible_lines[vref_index]
 
