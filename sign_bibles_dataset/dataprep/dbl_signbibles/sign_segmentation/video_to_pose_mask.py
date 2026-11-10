@@ -221,7 +221,7 @@ def process_video(input_path, output_dir):
     # Get video properties
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    fps = int(cap.get(cv2.CAP_PROP_FPS))
+    fps = cap.get(cv2.CAP_PROP_FPS)  # exact rate: int() turns 29.97 into 29
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
     # Create output directory
