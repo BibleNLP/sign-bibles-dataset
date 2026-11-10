@@ -1,4 +1,5 @@
-"""Guard against truncating the frame rate of videos derived from a source video.
+"""
+Guard against truncating the frame rate of videos derived from a source video.
 
 ``int(cap.get(cv2.CAP_PROP_FPS))`` turns 29.97 fps into 29 fps. A pose or mask
 video written at that rate has the same frames but runs 3.3% longer than its

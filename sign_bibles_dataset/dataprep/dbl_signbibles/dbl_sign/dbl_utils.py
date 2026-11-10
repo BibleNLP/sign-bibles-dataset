@@ -1,31 +1,50 @@
 import io
+import json
+import logging
 import os
-import pickle
 import queue
-import tkinter as tk
-from tkinter import ttk
+from pathlib import Path
 
 import boto3
 from botocore.exceptions import ClientError
 
+try:  # tkinter is missing from many server and container Pythons
+    import tkinter as tk
+    from tkinter import ttk
+except ImportError:
+    tk = ttk = None
+
+logger = logging.getLogger(__name__)
+
 
 class DownloadLog:
+    """
+    Set of completed downloads, saved so an interrupted run can resume.
+
+    Stored as a JSON list of paths. It used to be a pickle, and unpickling a
+    file executes whatever it contains. A log in the old format is ignored
+    with a warning; files already on disk are still detected by the
+    downloader's own existence check.
+    """
+
     def __init__(self, log_file):
-        self.log_file = log_file
+        self.log_file = Path(log_file)
         self.completed_files = set()
         self._load()
 
     def _load(self):
-        if os.path.exists(self.log_file):
-            try:
-                with open(self.log_file, "rb") as f:
-                    self.completed_files = pickle.load(f)
-            except:
-                self.completed_files = set()
+        if not self.log_file.exists():
+            return
+        try:
+            entries = json.loads(self.log_file.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            logger.warning("Ignoring unreadable download log %s", self.log_file)
+            return
+        if isinstance(entries, list):
+            self.completed_files = {str(entry) for entry in entries}
 
     def _save(self):
-        with open(self.log_file, "wb") as f:
-            pickle.dump(self.completed_files, f)
+        self.log_file.write_text(json.dumps(sorted(self.completed_files)), encoding="utf-8")
 
     def mark_completed(self, filepath):
         self.completed_files.add(str(filepath))
@@ -35,13 +54,14 @@ class DownloadLog:
         return str(filepath) in self.completed_files
 
     def cleanup(self):
-        if os.path.exists(self.log_file):
-            os.remove(self.log_file)
+        self.log_file.unlink(missing_ok=True)
         self.completed_files = set()
 
 
 class DownloadProgressWindow:
     def __init__(self):
+        if tk is None:
+            raise RuntimeError("The download progress window needs tkinter, which is not installed")
         self.root = tk.Tk()
         self.root.title("DBL Download Progress")
         self.root.geometry("700x350")  # Slightly larger window

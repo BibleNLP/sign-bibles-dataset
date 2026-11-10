@@ -240,7 +240,7 @@ def process_video(input_path, output_dir):
         fourcc_chars = [chr((fourcc_int >> 8 * i) & 0xFF) for i in range(4)]
         fourcc_str = "".join(fourcc_chars)
         print(f"Original video codec: {fourcc_str}")
-    except:
+    except (TypeError, ValueError):
         # Default to H.264 if we can't get the original codec
         fourcc_str = "avc1"
         print(f"Using default codec: {fourcc_str}")
