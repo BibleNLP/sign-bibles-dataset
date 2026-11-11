@@ -1,0 +1,330 @@
+"""Tests for verse-level splits, candidate-set generation and candidate-ranking evaluation."""
+
+import json
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from sign_bibles_dataset.tasks.text2video.retrieval import build_tasks, evaluate
+from sign_bibles_dataset.tasks.text2video.retrieval.build_tasks import (
+    add_splits,
+    build_candidate_sets,
+    units_from_metadata,
+)
+from sign_bibles_dataset.tasks.text2video.retrieval.evaluate import evaluate_rankings, random_predictions
+from sign_bibles_dataset.tasks.text2video.retrieval.splits import (
+    MIXED,
+    VREF_PATH,
+    assign_book_splits,
+    book_split_table,
+    load_vref_books,
+    split_for_vrefs,
+)
+
+VREF_NAMES = VREF_PATH.read_text(encoding="utf-8").splitlines()
+VREF_BOOKS = load_vref_books()
+GEN, EXO, MAT = (VREF_NAMES.index(f"{book} 1:1") for book in ("GEN", "EXO", "MAT"))
+# GEN in train, MAT in test, EXO in validation: fixed here so the tests do not depend on the default seed.
+BOOK_SPLITS = dict.fromkeys(set(VREF_BOOKS), "train") | {"MAT": "test", "EXO": "validation"}
+
+
+def transcripts(*segments: tuple[int, int, list[int]]) -> str:
+    return json.dumps([{"start_frame": s, "end_frame": e, "biblenlp-vref": v, "text": "x"} for s, e, v in segments])
+
+
+def video(key: str, first_vref: int, segments: int = 3, verses_per_segment: int = 2) -> dict:
+    """A video whose segments cover consecutive verses starting at ``first_vref``."""
+    spans = [
+        (
+            i * 100,
+            i * 100 + 100,
+            list(range(first_vref + i * verses_per_segment, first_vref + (i + 1) * verses_per_segment)),
+        )
+        for i in range(segments)
+    ]
+    return {"key": key, "subset": key.split("_")[0], "transcripts_json": transcripts(*spans)}
+
+
+@pytest.fixture
+def metadata() -> pd.DataFrame:
+    """Two languages; 12 videos each in Matthew (test) and 12 in Genesis (train), 6 verses per video."""
+    rows = []
+    for subset in ("ase", "ins"):
+        rows += [video(f"{subset}_mat_{i:02d}", MAT + i * 6) for i in range(12)]
+        rows += [video(f"{subset}_gen_{i:02d}", GEN + i * 6) for i in range(12)]
+    rows.append({"key": "ase_no_transcript", "subset": "ase", "transcripts_json": None})
+    rows.append({"key": "ase_gen_and_mat", "subset": "ase", "transcripts_json": transcripts((0, 50, [GEN, MAT]))})
+    return pd.DataFrame(rows)
+
+
+# --- splits ----------------------------------------------------------------------------
+
+
+def test_every_book_gets_exactly_one_split():
+    splits = assign_book_splits(VREF_BOOKS)
+    assert set(splits) == set(VREF_BOOKS)
+    assert set(splits.values()) == {"train", "validation", "test"}
+
+
+def test_split_sizes_are_close_to_the_requested_fractions():
+    table = book_split_table(VREF_BOOKS, assign_book_splits(VREF_BOOKS, seed=0))
+    share = table.groupby("split")["verses"].sum() / table["verses"].sum()
+    # Whole books are assigned, so a split can overshoot by at most one book (Psalms is 6% of the verses).
+    assert 0.10 <= share["test"] <= 0.17
+    assert 0.10 <= share["validation"] <= 0.17
+    assert share["train"] >= 0.66
+
+
+def test_splits_are_deterministic_and_seeded():
+    assert assign_book_splits(VREF_BOOKS, seed=1) == assign_book_splits(VREF_BOOKS, seed=1)
+    assert assign_book_splits(VREF_BOOKS, seed=1) != assign_book_splits(VREF_BOOKS, seed=2)
+
+
+def test_zero_fractions_put_everything_in_train():
+    splits = assign_book_splits(VREF_BOOKS, validation_fraction=0, test_fraction=0)
+    assert set(splits.values()) == {"train"}
+
+
+def test_bad_fractions_are_rejected():
+    with pytest.raises(ValueError, match="must be in"):
+        assign_book_splits(VREF_BOOKS, validation_fraction=0.6, test_fraction=0.5)
+
+
+def test_book_table_is_in_canonical_order_and_complete():
+    table = book_split_table(VREF_BOOKS, assign_book_splits(VREF_BOOKS))
+    assert table["book"].iloc[0] == "GEN"
+    assert table["verses"].sum() == len(VREF_BOOKS)
+    assert table.loc[table["book"] == "GEN", "verses"].item() == 1533
+
+
+def test_split_for_vrefs():
+    assert split_for_vrefs([GEN, GEN + 1], VREF_BOOKS, BOOK_SPLITS) == "train"
+    assert split_for_vrefs([MAT], VREF_BOOKS, BOOK_SPLITS) == "test"
+    assert split_for_vrefs([GEN, MAT], VREF_BOOKS, BOOK_SPLITS) == MIXED
+    assert split_for_vrefs([], VREF_BOOKS, BOOK_SPLITS) is None
+
+
+def test_the_same_verse_is_in_the_same_split_for_every_language(metadata):
+    """The point of verse-level splits: no verse is test in one language and train in another."""
+    videos, _ = units_from_metadata(metadata)
+    videos = add_splits(videos, VREF_BOOKS, BOOK_SPLITS)
+    verse_splits = videos[videos["split"] != MIXED].explode("vrefs").groupby("vrefs")["split"].nunique()
+    assert (verse_splits == 1).all()
+    assert videos.explode("vrefs").groupby("vrefs")["subset"].nunique().max() == 2
+
+
+# --- units -----------------------------------------------------------------------------
+
+
+def test_units_from_metadata(metadata):
+    videos, segments = units_from_metadata(metadata)
+    assert len(videos) == 49  # 48 regular + the mixed one; the video without transcripts is left out
+    assert "ase_no_transcript" not in set(videos["video_key"])
+    first = segments[segments["video_key"] == "ase_mat_00"]
+    assert list(first["candidate_id"]) == ["ase_mat_00#0", "ase_mat_00#1", "ase_mat_00#2"]
+    assert list(first["start_frame"]) == [0, 100, 200]
+    assert first["vrefs"].iloc[1] == frozenset({MAT + 2, MAT + 3})
+
+
+def test_segments_are_numbered_by_start_frame_and_merge_duplicate_spans():
+    row = {
+        "key": "ase_x",
+        "subset": "ase",
+        "transcripts_json": transcripts((200, 300, [5]), (0, 100, [1]), (0, 100, [2])),
+    }
+    _, segments = units_from_metadata(pd.DataFrame([row]))
+    assert list(segments["candidate_id"]) == ["ase_x#0", "ase_x#1"]
+    assert segments["vrefs"].iloc[0] == frozenset({1, 2})
+    assert segments["start_frame"].iloc[1] == 200
+
+
+# --- candidate sets --------------------------------------------------------------------
+
+
+@pytest.fixture
+def units(metadata) -> tuple[pd.DataFrame, pd.DataFrame]:
+    videos, segments = units_from_metadata(metadata)
+    return add_splits(videos, VREF_BOOKS, BOOK_SPLITS), add_splits(segments, VREF_BOOKS, BOOK_SPLITS)
+
+
+@pytest.mark.parametrize("task", ["video", "segment"])
+def test_each_query_has_ten_candidates_and_one_relevant(units, task):
+    candidates = build_candidate_sets(units[0] if task == "video" else units[1], task, VREF_NAMES)
+    per_query = candidates.groupby("query_id")
+    assert (per_query.size() == 10).all()
+    assert (per_query["relevant"].sum() == 1).all()
+    assert (per_query["candidate_id"].nunique() == 10).all()
+    assert (per_query["subset"].nunique() == 1).all()
+    assert (per_query["split"].nunique() == 1).all()
+    # 2 subsets x 2 splits x 72 verses
+    assert candidates["query_id"].nunique() == 288
+
+
+@pytest.mark.parametrize("task", ["video", "segment"])
+def test_relevant_candidate_contains_the_verse_and_negatives_do_not(units, task):
+    table = units[0] if task == "video" else units[1]
+    vrefs_of = dict(zip(table["candidate_id"], table["vrefs"], strict=True))
+    candidates = build_candidate_sets(table, task, VREF_NAMES)
+    contains = [row.vref_index in vrefs_of[row.candidate_id] for row in candidates.itertuples()]
+    assert contains == list(candidates["relevant"])
+
+
+def test_segment_candidates_come_from_different_videos(units):
+    candidates = build_candidate_sets(units[1], "segment", VREF_NAMES)
+    assert (candidates.groupby("query_id")["video_key"].nunique() == 10).all()
+
+
+def test_candidates_stay_inside_the_query_split(units):
+    candidates = build_candidate_sets(units[0], "video", VREF_NAMES)
+    test_rows = candidates[candidates["split"] == "test"]
+    assert test_rows["candidate_id"].str.contains("_mat_").all()
+    assert not candidates["candidate_id"].eq("ase_gen_and_mat").any()  # spans two splits
+
+
+def test_query_text_is_the_verse(units):
+    candidates = build_candidate_sets(units[0], "video", VREF_NAMES)
+    row = candidates[candidates["vref_index"] == GEN].iloc[0]
+    assert row["vref"] == "GEN 1:1"
+    assert row["query_text"].startswith("In the beginning")
+    assert row["query_id"] == f"video/{row['subset']}/train/{GEN}"
+
+
+def test_candidate_sets_are_reproducible(units):
+    first = build_candidate_sets(units[1], "segment", VREF_NAMES, seed=4)
+    second = build_candidate_sets(units[1], "segment", VREF_NAMES, seed=4)
+    other = build_candidate_sets(units[1], "segment", VREF_NAMES, seed=5)
+    pd.testing.assert_frame_equal(first, second)
+    assert not first["candidate_id"].equals(other["candidate_id"])
+
+
+def test_relevant_candidate_position_is_shuffled(units):
+    candidates = build_candidate_sets(units[0], "video", VREF_NAMES)
+    positions = candidates.groupby("query_id")["relevant"].apply(lambda relevant: list(relevant).index(True))
+    assert positions.nunique() == 10
+
+
+def test_verses_without_enough_negatives_are_skipped(units, caplog):
+    few = units[0][units[0]["candidate_id"].str.contains("ase_mat_0[0-4]")]  # five videos: at most 4 negatives
+    with caplog.at_level("INFO"):
+        candidates = build_candidate_sets(few, "video", VREF_NAMES)
+    assert candidates.empty
+    assert "skipped 30 verses" in caplog.text
+    assert len(build_candidate_sets(few, "video", VREF_NAMES, num_candidates=5)) == 30 * 5
+
+
+def test_max_queries_per_group(units):
+    candidates = build_candidate_sets(units[0], "video", VREF_NAMES, max_queries_per_group=7)
+    assert (candidates.groupby(["subset", "split"])["query_id"].nunique() == 7).all()
+
+
+def test_unknown_task_is_rejected(units):
+    with pytest.raises(ValueError, match="Unknown task"):
+        build_candidate_sets(units[0], "audio", VREF_NAMES)
+
+
+# --- evaluation ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def candidates(units) -> pd.DataFrame:
+    return build_candidate_sets(units[0], "video", VREF_NAMES)
+
+
+def oracle(candidates: pd.DataFrame, relevant_first: bool) -> pd.DataFrame:
+    ordered = candidates.sort_values(["query_id", "relevant"], ascending=[True, not relevant_first], kind="stable")
+    ordered = ordered.assign(rank=ordered.groupby("query_id").cumcount())
+    return ordered[["query_id", "rank", "candidate_id"]]
+
+
+def test_oracle_scores_one_and_reverse_scores_one_tenth(candidates):
+    best = evaluate_rankings(candidates, oracle(candidates, relevant_first=True))
+    worst = evaluate_rankings(candidates, oracle(candidates, relevant_first=False))
+    assert (best["MRR"] == 1.0).all()
+    assert (best["recall_at_1"] == 1.0).all()
+    assert worst["MRR"].tolist() == pytest.approx([0.1] * 4)
+    assert (worst["recall_at_5"] == 0.0).all()
+
+
+def test_results_are_reported_per_subset_and_split(candidates):
+    results = evaluate_rankings(candidates, oracle(candidates, relevant_first=True))
+    assert results[["task", "subset", "split"]].values.tolist() == [
+        ["video", "ase", "test"], ["video", "ase", "train"], ["video", "ins", "test"], ["video", "ins", "train"],
+    ]  # fmt: skip
+    assert (results["queries"] == 72).all()
+    only_test = evaluate_rankings(candidates, oracle(candidates, relevant_first=True), split="test")
+    assert only_test["split"].tolist() == ["test", "test"]
+
+
+def test_random_baseline_is_about_harmonic_number_over_n(candidates):
+    results = evaluate_rankings(candidates, random_predictions(candidates, seed=0))
+    queries = results["queries"].sum()
+    mrr = (results["MRR"] * results["queries"]).sum() / queries
+    expected = sum(1 / position for position in range(1, 11)) / 10  # 0.2929
+    assert mrr == pytest.approx(expected, abs=0.04)
+    recall_at_5 = (results["recall_at_5"] * results["queries"]).sum() / queries
+    assert recall_at_5 == pytest.approx(0.5, abs=0.07)
+
+
+def test_random_baseline_ranks_every_candidate_once(candidates):
+    predictions = random_predictions(candidates, seed=3)
+    assert len(predictions) == len(candidates)
+    assert not predictions.duplicated(["query_id", "candidate_id"]).any()
+    pd.testing.assert_frame_equal(predictions, random_predictions(candidates, seed=3))
+
+
+def test_candidates_outside_the_set_cannot_help(candidates):
+    """Ranking something that is not one of the query's candidates must not push the answer up."""
+    worst = oracle(candidates, relevant_first=False)
+    padded = pd.concat(
+        [worst.assign(rank=-1, candidate_id="not_a_candidate").drop_duplicates("query_id"), worst], ignore_index=True
+    )
+    results = evaluate_rankings(candidates, padded)
+    assert results["MRR"].tolist() == pytest.approx([0.1] * 4)
+
+
+def test_unanswered_queries_score_zero(candidates, caplog):
+    predictions = oracle(candidates, relevant_first=True)
+    answered = predictions[predictions["query_id"].str.startswith("video/ase/test/")]
+    with caplog.at_level("WARNING"):
+        results = evaluate_rankings(candidates, answered).set_index(["subset", "split"])
+    assert results.loc[("ase", "test"), "MRR"] == 1.0
+    assert results.loc[("ins", "train"), "MRR"] == 0.0
+    assert results.loc[("ins", "train"), "queries_without_predictions"] == 72
+    assert "no predictions" in caplog.text
+
+
+def test_missing_prediction_column_is_a_clear_error(candidates):
+    with pytest.raises(ValueError, match="candidate_id"):
+        evaluate_rankings(candidates, pd.DataFrame({"query_id": [], "rank": []}))
+
+
+def test_empty_split_is_an_error(candidates):
+    with pytest.raises(ValueError, match="No queries"):
+        evaluate_rankings(candidates, oracle(candidates, True), split="validation")
+
+
+# --- command line ----------------------------------------------------------------------
+
+
+def test_build_and_evaluate_from_the_command_line(metadata, tmp_path: Path):
+    metadata_path = tmp_path / "metadata.parquet"
+    metadata.assign(file_name="videos/x.mp4", metadata_json="{}").to_parquet(metadata_path)
+    output_dir = tmp_path / "tasks"
+    build_tasks.main([str(metadata_path), "--output-dir", str(output_dir), "--seed", "0"])
+
+    assert sorted(path.name for path in output_dir.iterdir()) == [
+        "book_splits.csv", "segment_ranking_candidates.csv", "video_ranking_candidates.csv",
+    ]  # fmt: skip
+    book_splits = pd.read_csv(output_dir / "book_splits.csv")
+    assert set(book_splits["split"]) == {"train", "validation", "test"}
+
+    candidates_csv = output_dir / "segment_ranking_candidates.csv"
+    results_csv = tmp_path / "results.csv"
+    evaluate.main(
+        [str(candidates_csv), "--random-baseline", str(tmp_path / "random.csv"), "--output-csv", str(results_csv)]
+    )
+    results = pd.read_csv(results_csv)
+    assert set(results["task"]) == {"segment"}
+    assert results["queries"].sum() == pd.read_csv(candidates_csv)["query_id"].nunique()
+    assert results["MRR"].between(0.1, 0.6).all()

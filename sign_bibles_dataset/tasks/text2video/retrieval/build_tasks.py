@@ -1,0 +1,196 @@
+"""
+Build the retrieval tasks as files: verse-level splits plus fixed candidate sets.
+
+Input is the ``metadata.parquet`` written by ``webdataset_to_videofolder.py``
+(columns ``key``, ``subset``, ``transcripts_json``); no video is read.
+
+Two tasks, both with a verse of text as the query and ``--candidates``
+candidates (default 10) of which exactly one is relevant:
+
+* ``video``: which video contains this verse? Candidates are whole videos of
+  the same language subset and split (issue #35).
+* ``segment``: which segment contains this verse? Candidates are segments taken
+  from different videos of the same subset and split (issue #34).
+
+The negatives never contain the query verse. Candidate sets are sampled with a
+seed and written out, so every system is evaluated on the same sets.
+
+Usage:
+    python -m sign_bibles_dataset.tasks.text2video.retrieval.build_tasks metadata.parquet --output-dir tasks_v1
+"""
+
+import argparse
+import json
+import logging
+import random
+from collections.abc import Sequence
+from pathlib import Path
+
+import pandas as pd
+from tqdm import tqdm
+
+from sign_bibles_dataset.dataprep.dbl_signbibles.ebible_utils.vref_lookup import get_bible_verse_by_vref_index
+from sign_bibles_dataset.tasks.text2video.retrieval.splits import (
+    DEFAULT_SEED,
+    DEFAULT_TEST_FRACTION,
+    DEFAULT_VALIDATION_FRACTION,
+    MIXED,
+    VREF_PATH,
+    assign_book_splits,
+    book_split_table,
+    load_vref_books,
+    split_for_vrefs,
+)
+
+logger = logging.getLogger(__name__)
+
+VREF_KEY = "biblenlp-vref"
+TASKS = ("video", "segment")
+CANDIDATE_COLUMNS = [
+    "task", "query_id", "subset", "split", "vref_index", "vref", "query_text",
+    "candidate_id", "video_key", "start_frame", "end_frame", "relevant",
+]  # fmt: skip
+
+
+def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Videos and segments with the verses each one covers.
+
+    Returns (videos, segments). ``candidate_id`` is the video key, or
+    ``<key>#<seg_idx>`` with segments numbered by start frame within a video.
+    """
+    video_rows, segment_rows = [], []
+    for row in metadata.itertuples(index=False):
+        transcripts = json.loads(row.transcripts_json) if isinstance(row.transcripts_json, str) else []
+        spans: dict[tuple[int, int], set[int]] = {}
+        for transcript in transcripts:
+            if "start_frame" not in transcript or "end_frame" not in transcript:
+                continue
+            span = (int(transcript["start_frame"]), int(transcript["end_frame"]))
+            spans.setdefault(span, set()).update(int(v) for v in transcript.get(VREF_KEY, []))
+
+        video_vrefs = {int(v) for transcript in transcripts for v in transcript.get(VREF_KEY, [])}
+        if video_vrefs:
+            video_rows.append(
+                {"candidate_id": row.key, "video_key": row.key, "subset": row.subset,
+                 "start_frame": pd.NA, "end_frame": pd.NA, "vrefs": frozenset(video_vrefs)}
+            )  # fmt: skip
+        for seg_idx, (span, vrefs) in enumerate(sorted(spans.items())):
+            if vrefs:
+                segment_rows.append(
+                    {"candidate_id": f"{row.key}#{seg_idx}", "video_key": row.key, "subset": row.subset,
+                     "start_frame": span[0], "end_frame": span[1], "vrefs": frozenset(vrefs)}
+                )  # fmt: skip
+    columns = ["candidate_id", "video_key", "subset", "start_frame", "end_frame", "vrefs"]
+    return pd.DataFrame(video_rows, columns=columns), pd.DataFrame(segment_rows, columns=columns)
+
+
+def add_splits(units: pd.DataFrame, vref_books: list[str], book_splits: dict[str, str]) -> pd.DataFrame:
+    units = units.copy()
+    units["split"] = [split_for_vrefs(vrefs, vref_books, book_splits) for vrefs in units["vrefs"]]
+    return units
+
+
+def build_candidate_sets(
+    units: pd.DataFrame,
+    task: str,
+    vref_names: list[str],
+    num_candidates: int = 10,
+    max_queries_per_group: int | None = 1000,
+    seed: int = DEFAULT_SEED,
+) -> pd.DataFrame:
+    """
+    One row per (query, candidate) for every subset and split.
+
+    For each verse in a (subset, split) group one unit containing it is the
+    relevant candidate and ``num_candidates - 1`` units without it are the
+    negatives. For the ``segment`` task every candidate comes from a different
+    video. Verses without enough negatives are skipped.
+    """
+    if task not in TASKS:
+        raise ValueError(f"Unknown task: {task}")
+    rng = random.Random(seed)
+    rows, skipped = [], 0
+    usable = units[units["split"].notna() & (units["split"] != MIXED)]
+
+    for (subset, split), group in tqdm(usable.groupby(["subset", "split"], sort=True), desc=f"{task} task"):
+        records = group.sort_values("candidate_id").to_dict("records")
+        by_vref: dict[int, list[dict]] = {}
+        for record in records:
+            for vref in record["vrefs"]:
+                by_vref.setdefault(vref, []).append(record)
+
+        vrefs = sorted(by_vref)
+        if max_queries_per_group is not None and len(vrefs) > max_queries_per_group:
+            vrefs = sorted(rng.sample(vrefs, max_queries_per_group))
+
+        for vref in vrefs:
+            positive = rng.choice(by_vref[vref])
+            negatives = [record for record in records if vref not in record["vrefs"]]
+            if task == "segment":
+                negatives = _one_per_video(negatives, exclude=positive["video_key"], rng=rng)
+            if len(negatives) < num_candidates - 1:
+                skipped += 1
+                continue
+            candidates = [positive, *rng.sample(negatives, num_candidates - 1)]
+            rng.shuffle(candidates)
+            query_text = get_bible_verse_by_vref_index(vref)
+            rows.extend(
+                {"task": task, "query_id": f"{task}/{subset}/{split}/{vref}", "subset": subset, "split": split,
+                 "vref_index": vref, "vref": vref_names[vref], "query_text": query_text,
+                 "candidate_id": candidate["candidate_id"], "video_key": candidate["video_key"],
+                 "start_frame": candidate["start_frame"], "end_frame": candidate["end_frame"],
+                 "relevant": candidate is positive}
+                for candidate in candidates
+            )  # fmt: skip
+    if skipped:
+        logger.info("%s task: skipped %d verses with fewer than %d negatives", task, skipped, num_candidates - 1)
+    return pd.DataFrame(rows, columns=CANDIDATE_COLUMNS)
+
+
+def _one_per_video(records: list[dict], exclude: str, rng: random.Random) -> list[dict]:
+    """Pick one record per video, leaving out the video ``exclude``."""
+    by_video: dict[str, list[dict]] = {}
+    for record in records:
+        if record["video_key"] != exclude:
+            by_video.setdefault(record["video_key"], []).append(record)
+    return [rng.choice(by_video[video]) for video in sorted(by_video)]
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Build verse-level splits and retrieval candidate sets")
+    parser.add_argument("metadata", type=Path, help="metadata.parquet from webdataset_to_videofolder.py")
+    parser.add_argument("--output-dir", type=Path, default=Path("retrieval_tasks"))
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument("--candidates", type=int, default=10, help="Candidates per query, one of them relevant")
+    parser.add_argument("--max-queries-per-group", type=int, default=1000, help="Per subset and split; 0 = no limit")
+    parser.add_argument("--validation-fraction", type=float, default=DEFAULT_VALIDATION_FRACTION)
+    parser.add_argument("--test-fraction", type=float, default=DEFAULT_TEST_FRACTION)
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+
+    vref_names = VREF_PATH.read_text(encoding="utf-8").splitlines()
+    vref_books = load_vref_books()
+    book_splits = assign_book_splits(vref_books, args.seed, args.validation_fraction, args.test_fraction)
+
+    metadata = pd.read_parquet(args.metadata, columns=["key", "subset", "transcripts_json"])
+    videos, segments = units_from_metadata(metadata)
+    logger.info("%d videos and %d segments with verse references", len(videos), len(segments))
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    book_split_table(vref_books, book_splits).to_csv(args.output_dir / "book_splits.csv", index=False)
+    for task, units in (("video", videos), ("segment", segments)):
+        units = add_splits(units, vref_books, book_splits)
+        mixed = int((units["split"] == MIXED).sum())
+        if mixed:
+            logger.info("%s task: %d of %d units span more than one split and are left out", task, mixed, len(units))
+        candidates = build_candidate_sets(
+            units, task, vref_names, args.candidates, args.max_queries_per_group or None, args.seed
+        )
+        output = args.output_dir / f"{task}_ranking_candidates.csv"
+        candidates.to_csv(output, index=False)
+        logger.info("%s task: %d queries -> %s", task, candidates["query_id"].nunique(), output)
+
+
+if __name__ == "__main__":
+    main()
