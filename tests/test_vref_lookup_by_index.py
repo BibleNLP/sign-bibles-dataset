@@ -33,8 +33,9 @@ def test_lines_map_to_indices(bible, index, expected):
 
 
 @pytest.mark.parametrize("index", [-1, 4, 10_000])
-def test_out_of_range_index_returns_empty_string(bible, index):
-    assert get_bible_verse_by_vref_index(index, bible) == ""
+def test_out_of_range_index_raises(bible, index):
+    with pytest.raises(IndexError, match=f"vref index {index} is outside"):
+        get_bible_verse_by_vref_index(index, bible)
 
 
 def test_bible_file_is_read_once(bible, monkeypatch):

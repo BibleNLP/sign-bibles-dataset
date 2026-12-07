@@ -32,11 +32,17 @@ def get_bible_verse_by_vref_index(vref_index: int, bible_path: Path | None = Non
     """
     Text of the verse on line ``vref_index`` of the Bible file (line 0 is GEN 1:1).
 
-    Returns "" for an index outside the file. The file is read once per path.
+    Returns "" when the translation has no text for that verse (an empty line).
+    The file is read once per path.
+
+    Raises:
+        IndexError: ``vref_index`` is negative or past the end of the file, which
+            means a bad vref index or the wrong Bible file.
     """
-    bible_lines = _cached_bible_lines(Path(bible_path or BUNDLED_BIBLE_PATH))
+    bible_path = Path(bible_path or BUNDLED_BIBLE_PATH)
+    bible_lines = _cached_bible_lines(bible_path)
     if not 0 <= vref_index < len(bible_lines):
-        return ""
+        raise IndexError(f"vref index {vref_index} is outside {bible_path.name} (0 to {len(bible_lines) - 1})")
     return bible_lines[vref_index]
 
 
