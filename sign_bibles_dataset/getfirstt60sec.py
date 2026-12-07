@@ -19,3 +19,4 @@ output_file = input_file.parent / f"{input_file.stem}_first_60s{input_file.suffi
 
 # Execute
 trim_video(input_file, output_file)
+
