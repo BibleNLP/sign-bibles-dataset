@@ -7,6 +7,10 @@ shown at 1920x1080. OpenCV ignores the SAR and returns the stored 1440x1080
 frames, so anything computed from those frames (extracted images, pose
 keypoints in pixel coordinates) is squeezed to 3/4 width. See issue #45.
 
+pose-format's ``video_to_pose`` does the same: the ``.pose`` files for these
+videos have header width 1440 and squeezed x-coordinates. Reported upstream as
+https://github.com/sign-language-processing/pose/issues/244.
+
 For each video this reports the stored size, the SAR, the display size and
 ``x_scale``: the factor to multiply x coordinates (or frame width) by to get
 true proportions.
