@@ -13,6 +13,7 @@ from sign_bibles_dataset.tasks.text2video.rank_segments_in_video.evaluate_predic
     main,
     prepare_predictions,
     prepare_references,
+    score_queries,
     score_query,
 )
 from sign_bibles_dataset.tasks.text2video.rank_segments_in_video.predict_by_cheating import (
@@ -319,31 +320,34 @@ def test_matches_torchmetrics_when_every_segment_is_ranked():
         assert ours[name].item() == pytest.approx(metric(scores, targets, indexes=indexes).item(), abs=1e-6), name
 
 
-# --- agreement with trec_eval ----------------------------------------------------------
+# --- agreement with the textbook definitions --------------------------------------------
 
 
-def test_matches_trec_eval_on_truncated_rankings():
-    """Per query, every metric equals trec_eval's, including when relevant segments were never ranked."""
-    pytrec_eval = pytest.importorskip("pytrec_eval")
+def _textbook_scores(ranked, relevant, ks):
+    """The TREC definitions written out, to catch a pytrec_eval upgrade that changes results."""
+    hits = [segment in relevant for segment in ranked]
+    hit_positions = [position for position, hit in enumerate(hits, start=1) if hit]
+    scores = {}
+    for k in ks:
+        scores[f"precision_at_{k}"] = sum(hits[:k]) / k
+        scores[f"recall_at_{k}"] = sum(hits[:k]) / len(relevant)
+    scores["MRR"] = 1 / hit_positions[0] if hit_positions else 0.0
+    scores["MAP"] = sum(n / position for n, position in enumerate(hit_positions, start=1)) / len(relevant)
+    ideal = sum(1 / math.log2(position + 1) for position in range(1, len(relevant) + 1))
+    scores["NDCG"] = sum(1 / math.log2(position + 1) for position in hit_positions) / ideal
+    return scores
+
+
+def test_matches_textbook_definitions_on_truncated_rankings():
+    """Every metric, per query, including rankings that stop before every relevant segment."""
     rng = random.Random(1)
-    qrels, run, ours = {}, {}, {}
-    for query_number in range(500):
+    rankings, relevant_sets = [], []
+    for _ in range(500):
         n = rng.randint(1, 40)
-        relevant = set(rng.sample(range(n), rng.randint(1, min(6, n))))
-        ranked = rng.sample(range(n), rng.randint(1, n))  # often stops before every relevant segment
-        qid = f"q{query_number}"
-        qrels[qid] = {f"s{seg}": 1 for seg in relevant}
-        run[qid] = {f"s{seg}": float(len(ranked) - position) for position, seg in enumerate(ranked)}
-        ours[qid] = score_query(ranked, relevant, KS)
+        relevant_sets.append(set(rng.sample(range(n), rng.randint(1, min(6, n)))))
+        rankings.append(rng.sample(range(n), rng.randint(0, n)))  # 0: an unanswered query
 
-    measures = {"MRR": "recip_rank", "MAP": "map", "NDCG": "ndcg"}
-    for k in KS:
-        measures[f"precision_at_{k}"] = f"P_{k}"
-        measures[f"recall_at_{k}"] = f"recall_{k}"
-    ks = ",".join(map(str, KS))
-    evaluator = pytrec_eval.RelevanceEvaluator(qrels, {"recip_rank", "map", "ndcg", f"P.{ks}", f"recall.{ks}"})
-    theirs = evaluator.evaluate(run)
-
-    for qid in qrels:
-        for name, measure in measures.items():
-            assert ours[qid][name] == pytest.approx(theirs[qid][measure], abs=1e-9), (qid, name)
+    for ranked, relevant, ours in zip(rankings, relevant_sets, score_queries(rankings, relevant_sets, KS), strict=True):
+        expected = _textbook_scores(ranked, relevant, KS)
+        for name, value in expected.items():
+            assert ours[name] == pytest.approx(value, abs=1e-9), (ranked, relevant, name)

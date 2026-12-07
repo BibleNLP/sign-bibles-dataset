@@ -19,6 +19,7 @@ dependencies = [
     "tqdm",
     "requests",
     "langcodes[data]",
+    "pytrec_eval-terrier",  # trec_eval, for the ranking evaluator
 ]
 
 [project.optional-dependencies]
@@ -99,8 +100,6 @@ dev = [
     "boto3",
     "datasets",
     "opencv-python-headless",
-    # reference implementation for the evaluator's cross-check test
-    "pytrec_eval-terrier",
 ]
 
 [build-system]
