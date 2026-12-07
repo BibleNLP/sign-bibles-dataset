@@ -33,7 +33,9 @@ columns are required in the ground truth and in the predictions.
 ## Evaluation
 Metrics (precision@k, recall@k, MRR, MAP, NDCG) are averaged over every query in the ground
 truth. A query with no predictions scores 0, and recall counts relevant segments that were
-never predicted. Put results in a CSV and use
+never predicted. These are the standard `trec_eval` definitions (`P_k`, `recall_k`,
+`recip_rank`, `map`, `ndcg`), averaged as `trec_eval -c` does, so the numbers are comparable
+with other retrieval benchmarks. Put results in a CSV and use
 
 ```
 python sign_bibles_dataset/tasks/text2video/extract_ground_truth_from_webdataset.py --language-subset ase

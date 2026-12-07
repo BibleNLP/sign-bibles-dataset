@@ -1,6 +1,7 @@
 """Tests for the segment-ranking evaluator and its baseline prediction generator."""
 
 import math
+import random
 from pathlib import Path
 
 import pandas as pd
@@ -316,3 +317,33 @@ def test_matches_torchmetrics_when_every_segment_is_ranked():
     }
     for name, metric in theirs.items():
         assert ours[name].item() == pytest.approx(metric(scores, targets, indexes=indexes).item(), abs=1e-6), name
+
+
+# --- agreement with trec_eval ----------------------------------------------------------
+
+
+def test_matches_trec_eval_on_truncated_rankings():
+    """Per query, every metric equals trec_eval's, including when relevant segments were never ranked."""
+    pytrec_eval = pytest.importorskip("pytrec_eval")
+    rng = random.Random(1)
+    qrels, run, ours = {}, {}, {}
+    for query_number in range(500):
+        n = rng.randint(1, 40)
+        relevant = set(rng.sample(range(n), rng.randint(1, min(6, n))))
+        ranked = rng.sample(range(n), rng.randint(1, n))  # often stops before every relevant segment
+        qid = f"q{query_number}"
+        qrels[qid] = {f"s{seg}": 1 for seg in relevant}
+        run[qid] = {f"s{seg}": float(len(ranked) - position) for position, seg in enumerate(ranked)}
+        ours[qid] = score_query(ranked, relevant, KS)
+
+    measures = {"MRR": "recip_rank", "MAP": "map", "NDCG": "ndcg"}
+    for k in KS:
+        measures[f"precision_at_{k}"] = f"P_{k}"
+        measures[f"recall_at_{k}"] = f"recall_{k}"
+    ks = ",".join(map(str, KS))
+    evaluator = pytrec_eval.RelevanceEvaluator(qrels, {"recip_rank", "map", "ndcg", f"P.{ks}", f"recall.{ks}"})
+    theirs = evaluator.evaluate(run)
+
+    for qid in qrels:
+        for name, measure in measures.items():
+            assert ours[qid][name] == pytest.approx(theirs[qid][measure], abs=1e-9), (qid, name)
