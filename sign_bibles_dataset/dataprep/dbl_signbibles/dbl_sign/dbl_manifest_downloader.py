@@ -1,3 +1,12 @@
+"""
+Download sign language Bibles from the Digital Bible Library (DBL).
+
+Probably no longer works: this downloads files anonymously, and DBL now
+requires a sign-in even to view entries. Kept for reference until it is
+replaced with a client for the DBL public API, which needs an API key
+(https://care.library.bible/article/198-exploring-our-public-api).
+"""
+
 import argparse
 import json
 import time
