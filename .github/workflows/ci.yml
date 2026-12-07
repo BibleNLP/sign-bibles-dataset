@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:  # lets CI be run by hand from the Actions tab
 
 concurrency:
   group: ci-${{ github.ref }}
