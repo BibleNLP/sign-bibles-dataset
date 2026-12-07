@@ -1,3 +1,12 @@
+"""
+Helpers for the DBL downloader: download log, S3 storage, progress window.
+
+The downloader probably no longer works: it fetches files anonymously, and DBL
+now requires a sign-in even to view entries. Kept for reference until it is
+replaced with a client for the DBL public API, which needs an API key
+(https://care.library.bible/article/198-exploring-our-public-api).
+"""
+
 import io
 import json
 import logging
