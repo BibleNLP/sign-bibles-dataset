@@ -94,7 +94,7 @@ class VideoTrimmer:
             cap = cv2.VideoCapture(f"./{self.thread_id}.mp4")
             width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-            fps = cap.get(cv2.CAP_PROP_FPS)  # exact rate: int() turns 29.97 into 29
+            fps = cap.get(cv2.CAP_PROP_FPS)
             cap.set(cv2.CAP_PROP_POS_FRAMES, trim_frame)
 
             # print(f"about to trim! Width: {width}, Height: {height}, FPS: {fps}")
