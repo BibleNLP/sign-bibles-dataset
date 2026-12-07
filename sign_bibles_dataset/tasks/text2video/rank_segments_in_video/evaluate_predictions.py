@@ -4,34 +4,33 @@ Evaluate ranked segment predictions against ground truth.
 A query is a (video_id, query_text) pair: ``seg_idx`` restarts at 0 in every
 video, so the query text alone does not identify which segments are relevant.
 
-Metrics are computed directly from the ranked lists, one value per query,
-then averaged over every query in the ground truth:
+Metrics are computed by trec_eval (through ``pytrec_eval``), one value per
+query, then averaged over every query in the ground truth:
 
-* ``precision_at_k``: relevant segments in the top k, divided by k.
-* ``recall_at_k``: relevant segments in the top k, divided by the number of
-  relevant segments in the ground truth (not the number that were predicted).
-* ``MRR``: 1 / position of the first relevant segment (0 if none was predicted).
-* ``MAP``: average precision, normalised by the number of relevant segments
-  in the ground truth.
-* ``NDCG``: binary gain, log2 discount, over the full predicted list.
+* ``precision_at_k``: trec_eval ``P_k``, relevant segments in the top k
+  divided by k.
+* ``recall_at_k``: trec_eval ``recall_k``, relevant segments in the top k
+  divided by the number of relevant segments in the ground truth (not the
+  number that were predicted).
+* ``MRR``: trec_eval ``recip_rank``, 1 / position of the first relevant
+  segment.
+* ``MAP``: trec_eval ``map``, average precision normalised by the number of
+  relevant segments in the ground truth.
+* ``NDCG``: trec_eval ``ndcg``, binary gain, log2 discount, over the full
+  predicted list.
 
-A ground-truth query with no predictions scores 0 on every metric. Predictions
-for queries that are not in the ground truth are ignored.
-
-These are the standard TREC definitions: per query, the values equal
-``trec_eval``'s ``P_k``, ``recall_k``, ``recip_rank``, ``map`` and ``ndcg``, and
-averaging over every ground-truth query matches ``trec_eval -c``. The tests
-check this against pytrec_eval.
+A ground-truth query with no predictions scores 0 on every metric, as with
+``trec_eval -c``. Predictions for queries that are not in the ground truth are
+ignored.
 """
 
 import argparse
 import logging
-import math
 from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
-from tqdm import tqdm
+import pytrec_eval
 
 logger = logging.getLogger(__name__)
 
@@ -81,34 +80,55 @@ def load_predictions(pred_path: Path) -> dict[Query, list[int]]:
     return prepare_predictions(pd.read_csv(pred_path))
 
 
+TREC_MEASURES = {"MRR": "recip_rank", "MAP": "map", "NDCG": "ndcg"}
+
+
+def _trec_names(ks: Sequence[int]) -> dict[str, str]:
+    names = {}
+    for k in ks:
+        names[f"precision_at_{k}"] = f"P_{k}"
+        names[f"recall_at_{k}"] = f"recall_{k}"
+    return {**names, **TREC_MEASURES}
+
+
+def score_queries(
+    rankings: Sequence[Sequence[int]], relevant_sets: Sequence[set[int]], ks: Sequence[int]
+) -> list[dict[str, float]]:
+    """
+    Metrics for each query, computed by trec_eval.
+
+    ``rankings[i]`` is query i's predicted segments, best first, without repeats;
+    ``relevant_sets[i]`` its relevant segments. A query with an empty ranking
+    scores 0 on every metric.
+    """
+    if any(not relevant for relevant in relevant_sets):
+        raise ValueError("A query needs at least one relevant segment")
+    names = _trec_names(ks)
+    qrels = {str(i): {str(segment): 1 for segment in relevant} for i, relevant in enumerate(relevant_sets)}
+    # trec_eval orders by score and breaks ties by document id, so give strictly decreasing scores.
+    run = {
+        str(i): {str(segment): float(len(ranked) - position) for position, segment in enumerate(ranked)}
+        for i, ranked in enumerate(rankings)
+        if ranked
+    }
+    cutoffs = ",".join(str(k) for k in ks)
+    evaluator = pytrec_eval.RelevanceEvaluator(qrels, {*TREC_MEASURES.values(), f"P.{cutoffs}", f"recall.{cutoffs}"})
+    measured = evaluator.evaluate(run)
+    return [
+        {ours: measured[str(i)][theirs] if str(i) in measured else 0.0 for ours, theirs in names.items()}
+        for i in range(len(relevant_sets))
+    ]
+
+
 def score_query(ranked: Sequence[int], relevant: set[int], ks: Sequence[int]) -> dict[str, float]:
     """Metrics for one query. ``ranked`` is best first, without repeats."""
-    if not relevant:
-        raise ValueError("A query needs at least one relevant segment")
-    hits = [segment in relevant for segment in ranked]
-    hit_positions = [position for position, hit in enumerate(hits, start=1) if hit]
-
-    scores = {}
-    for k in ks:
-        hits_in_top_k = sum(hits[:k])
-        scores[f"precision_at_{k}"] = hits_in_top_k / k
-        scores[f"recall_at_{k}"] = hits_in_top_k / len(relevant)
-
-    scores["MRR"] = 1 / hit_positions[0] if hit_positions else 0.0
-    scores["MAP"] = sum(hit_number / position for hit_number, position in enumerate(hit_positions, start=1)) / len(
-        relevant
-    )
-    dcg = sum(1 / math.log2(position + 1) for position in hit_positions)
-    ideal_dcg = sum(1 / math.log2(position + 1) for position in range(1, len(relevant) + 1))
-    scores["NDCG"] = dcg / ideal_dcg
-    return scores
+    return score_queries([ranked], [relevant], ks)[0]
 
 
 def evaluate(
     references: dict[Query, set[int]],
     predictions: dict[Query, list[int]],
     ks: Sequence[int] = DEFAULT_KS,
-    progress: bool = False,
 ) -> pd.DataFrame:
     """One-row DataFrame of metrics averaged over every query in ``references``."""
     if not references:
@@ -121,10 +141,8 @@ def evaluate(
     if unanswered:
         logger.warning("%d ground-truth queries have no predictions and score 0", len(unanswered))
 
-    per_query = [
-        score_query(predictions.get(query, []), relevant, ks)
-        for query, relevant in tqdm(references.items(), desc="Scoring queries", disable=not progress)
-    ]
+    queries = list(references)
+    per_query = score_queries([predictions.get(query, []) for query in queries], [references[q] for q in queries], ks)
     results = pd.DataFrame(per_query).mean().to_frame().T
 
     answered = [len(predictions[query]) for query in references if query in predictions]
@@ -138,12 +156,11 @@ def evaluate_prediction(
     ground_truth_csv_path: Path,
     predictions_csv_path: Path,
     ks: Sequence[int] | None = None,
-    progress: bool = False,
 ) -> pd.DataFrame:
     """Evaluate a predictions CSV against a ground-truth CSV."""
     references = prepare_references(pd.read_csv(ground_truth_csv_path))
     predictions = load_predictions(predictions_csv_path)
-    return evaluate(references, predictions, ks or DEFAULT_KS, progress=progress)
+    return evaluate(references, predictions, ks or DEFAULT_KS)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -160,7 +177,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
     output_csv = args.output_csv or args.predictions_csv.parent / "evaluation_results.csv"
-    results_df = evaluate_prediction(args.ground_truth_csv, args.predictions_csv, args.ks, progress=True)
+    results_df = evaluate_prediction(args.ground_truth_csv, args.predictions_csv, args.ks)
     results_df.to_csv(output_csv, index=False)
     logger.info("Results:\n%s", results_df.to_string(index=False))
     logger.info("Saved evaluation results to %s", output_csv.resolve())
