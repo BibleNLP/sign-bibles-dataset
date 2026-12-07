@@ -99,6 +99,8 @@ dev = [
     "boto3",
     "datasets",
     "opencv-python-headless",
+    # reference implementation for the evaluator's cross-check test
+    "pytrec_eval-terrier",
 ]
 
 [build-system]

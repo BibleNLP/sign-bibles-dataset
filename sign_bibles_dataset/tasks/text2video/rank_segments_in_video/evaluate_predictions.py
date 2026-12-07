@@ -17,6 +17,11 @@ then averaged over every query in the ground truth:
 
 A ground-truth query with no predictions scores 0 on every metric. Predictions
 for queries that are not in the ground truth are ignored.
+
+These are the standard TREC definitions: per query, the values equal
+``trec_eval``'s ``P_k``, ``recall_k``, ``recip_rank``, ``map`` and ``ndcg``, and
+averaging over every ground-truth query matches ``trec_eval -c``. The tests
+check this against pytrec_eval.
 """
 
 import argparse
