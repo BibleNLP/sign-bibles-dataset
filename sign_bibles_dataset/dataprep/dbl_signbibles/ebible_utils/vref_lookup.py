@@ -13,7 +13,9 @@ def load_vref_map(vref_path: str) -> dict[str, int]:
     with open(vref_path, encoding="utf-8") as f:
         vref_map = {line.strip(): idx for idx, line in enumerate(f) if line.strip()}
         if "DAN 5:31" not in vref_map and "DAN 6:1" in vref_map:
-            # in some bibles, this is DAN 6:1
+            # TODO: replace with a proper versification mapping (BibleNLP/sign-bibles-dataset#46).
+            # English DAN 5:31 is DAN 6:1 in the Original versification used by vref.txt, and
+            # other verses differ the same way. See also BibleNLP/ebible#43 and #69.
             vref_map["DAN 5:31"] = vref_map["DAN 6:1"]
         return vref_map
 
