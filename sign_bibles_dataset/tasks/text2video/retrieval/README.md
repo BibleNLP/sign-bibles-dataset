@@ -24,7 +24,16 @@ verses in `vref.txt`. The result is written to `book_splits.csv`.
 python -m sign_bibles_dataset.tasks.text2video.retrieval.build_tasks metadata.parquet --output-dir retrieval_tasks
 ```
 
-`metadata.parquet` is the file written by `webdataset_to_videofolder.py`. Outputs:
+`metadata.parquet` is the file written by `webdataset_to_videofolder.py`, or one read straight from the
+Hub shards without downloading any video (a minute for a couple of subsets, 5 to 10 minutes for all):
+
+```
+python -m sign_bibles_dataset.tasks.text2video.retrieval.hub_metadata metadata.parquet --subsets ase mzy
+```
+
+To try everything in Colab, see [`examples/retrieval_tasks_colab.ipynb`](../../../../examples/retrieval_tasks_colab.ipynb).
+
+Outputs:
 
 * `book_splits.csv`: book, split, verses
 * `video_ranking_candidates.csv`, `segment_ranking_candidates.csv`: one row per (query, candidate) with
@@ -61,6 +70,10 @@ default seed:
 * Outside ASL, nearly every video has a single transcript span covering the whole video, so the
   `segment` task is close to the `video` task for every other language.
 * The random baseline scores MRR ≈ 0.29 and recall@5 ≈ 0.5 on every subset and split, as expected.
+* Ranking candidates by duration, longest first, without looking at the query, scores MRR 0.33 to 0.39
+  on every subset except ASL (0.24 to 0.26), because a longer unit covers more verses. Negatives matched
+  for duration would remove this shortcut.
+* One shard (`ase/..._expanded_with_more_information/shard_00048-train.tar`) is an empty tar.
 
 ## Open choices
 
