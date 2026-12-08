@@ -23,6 +23,7 @@ import argparse
 import json
 import logging
 import random
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -48,8 +49,19 @@ VREF_KEY = "biblenlp-vref"
 TASKS = ("video", "segment")
 CANDIDATE_COLUMNS = [
     "task", "query_id", "subset", "split", "vref_index", "vref", "query_text",
-    "candidate_id", "video_key", "start_frame", "end_frame", "relevant",
+    "candidate_id", "video_key", "video_type", "start_frame", "end_frame", "relevant",
 ]  # fmt: skip
+
+# Chronological Bible Translation keys name the part of the story a video is, e.g.
+# "..._cbs-036-rsl-3-passage _ three men ...". Every part is labelled with the whole passage's verses,
+# but only the "passage" part translates them directly.
+_CBT_PART = re.compile(r"-\d+-(topic|intro|passage|story|more[_ ]info|dialogue)\b")
+
+
+def video_type(key: str) -> str:
+    """The story part of a Chronological Bible Translation video ("intro", "passage", ...), else ""."""
+    match = _CBT_PART.search(key)
+    return match.group(1).replace(" ", "_") if match else ""
 
 
 def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -78,16 +90,17 @@ def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
         video_vrefs = {int(v) for transcript in transcripts for v in transcript.get(VREF_KEY, [])}
         if video_vrefs:
             video_rows.append(
-                {"candidate_id": row.key, "video_key": row.key, "subset": row.subset,
+                {"candidate_id": row.key, "video_key": row.key, "video_type": video_type(row.key), "subset": row.subset,
                  "start_frame": pd.NA, "end_frame": pd.NA, "vrefs": frozenset(video_vrefs)}
             )  # fmt: skip
         for seg_idx, (span, vrefs) in enumerate(sorted(spans.items())):
             if vrefs:
                 segment_rows.append(
-                    {"candidate_id": f"{row.key}#{seg_idx}", "video_key": row.key, "subset": row.subset,
+                    {"candidate_id": f"{row.key}#{seg_idx}", "video_key": row.key, "video_type": video_type(row.key),
+                     "subset": row.subset,
                      "start_frame": span[0], "end_frame": span[1], "vrefs": frozenset(vrefs)}
                 )  # fmt: skip
-    columns = ["candidate_id", "video_key", "subset", "start_frame", "end_frame", "vrefs"]
+    columns = ["candidate_id", "video_key", "video_type", "subset", "start_frame", "end_frame", "vrefs"]
     return pd.DataFrame(video_rows, columns=columns), pd.DataFrame(segment_rows, columns=columns)
 
 
@@ -150,6 +163,7 @@ def build_candidate_sets(
                 {"task": task, "query_id": f"{task}/{subset}/{split}/{vref}", "subset": subset, "split": split,
                  "vref_index": vref, "vref": vref_names[vref], "query_text": query_text,
                  "candidate_id": candidate["candidate_id"], "video_key": candidate["video_key"],
+                 "video_type": candidate["video_type"],
                  "start_frame": candidate["start_frame"], "end_frame": candidate["end_frame"],
                  "relevant": candidate is positive}
                 for candidate in candidates

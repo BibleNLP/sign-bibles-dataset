@@ -12,6 +12,7 @@ from sign_bibles_dataset.tasks.text2video.retrieval.build_tasks import (
     add_splits,
     build_candidate_sets,
     units_from_metadata,
+    video_type,
 )
 from sign_bibles_dataset.tasks.text2video.retrieval.evaluate import evaluate_rankings, random_predictions
 from sign_bibles_dataset.tasks.text2video.retrieval.splits import (
@@ -354,3 +355,30 @@ def test_build_and_evaluate_from_the_command_line(metadata, tmp_path: Path):
     assert set(results["task"]) == {"segment"}
     assert results["queries"].sum() == pd.read_csv(candidates_csv)["query_id"].nunique()
     assert results["MRR"].between(0.1, 0.6).all()
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("ase_chronological_bible_translation_in_american_sign_language_cbt-049-ase-2-intro _ john announces", "intro"),
+        (
+            "rsl_chronological_bible_translation_in_russian_sign_language_cbs-087-rsl-4-more_info the  church",
+            "more_info",
+        ),
+        (
+            "mis_chronological_bible_translation_in_kerala_sign_language_cbs-024-ker-4-more info _ golden calf",
+            "more_info",
+        ),
+        ("xki_chronological_bible_translation_in_kenyan_sign_language_cbs-036-xki-3-passage _ three men", "passage"),
+        ("mzy_mozambican_sign_language_bible_mat_05", ""),
+    ],
+)
+def test_video_type_reads_the_story_part_from_the_key(key, expected):
+    assert video_type(key) == expected
+
+
+def test_candidates_carry_the_video_type():
+    metadata = pd.DataFrame([video("ase_cbt-001-ase-3-passage _ x", MAT), video("ase_mat_01", MAT + 10)])
+    videos, segments = units_from_metadata(metadata)
+    assert videos["video_type"].tolist() == ["passage", ""]
+    assert set(segments["video_type"]) == {"passage", ""}
