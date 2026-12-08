@@ -53,7 +53,9 @@ default seed:
 
 * 376 samples appear in two shards with identical files (368 of them Kenyan Sign Language). Repeats
   are dropped by key.
-* 28 cited verses have no text in the bundled English Bible (e.g. ACT 8:37, MRK 9:44) and are skipped.
+* 8 cited verses have no text in the bundled English Bible (BSB), because it follows the critical text
+  and leaves out ACT 8:37, ACT 28:29, LUK 23:17, MRK 7:16, 9:44, 9:46, 11:26 and 15:28. Their 28
+  queries (one per subset and split citing them) are skipped.
 * About 25,700 queries per task. Esl, eso, ins, nsp and sqs have no test or validation queries,
   because their videos cover no held-out book; mzy has no validation queries.
 * Outside ASL, nearly every video has a single transcript span covering the whole video, so the

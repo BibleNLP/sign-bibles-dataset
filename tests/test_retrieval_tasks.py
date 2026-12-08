@@ -213,7 +213,7 @@ def test_verses_without_english_text_are_skipped(units, caplog):
         candidates = build_candidate_sets(videos, "video", VREF_NAMES)
     assert act_8_37 not in set(candidates["vref_index"])
     assert candidates["query_text"].str.len().gt(0).all()
-    assert "skipped 1 verses with no English text" in caplog.text
+    assert "skipped 1 queries for 1 verses with no English text" in caplog.text
 
 
 def test_candidate_sets_are_reproducible(units):

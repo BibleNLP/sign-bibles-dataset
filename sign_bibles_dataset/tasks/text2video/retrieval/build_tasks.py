@@ -117,6 +117,7 @@ def build_candidate_sets(
         raise ValueError(f"Unknown task: {task}")
     rng = random.Random(seed)
     rows, skipped, without_text = [], 0, 0
+    vrefs_without_text: set[int] = set()
     usable = units[units["split"].notna() & (units["split"] != MIXED)]
 
     for (subset, split), group in tqdm(usable.groupby(["subset", "split"], sort=True), desc=f"{task} task"):
@@ -134,6 +135,7 @@ def build_candidate_sets(
             query_text = get_bible_verse_by_vref_index(vref)
             if not query_text:  # the English Bible has no text for it, e.g. ACT 8:37
                 without_text += 1
+                vrefs_without_text.add(vref)
                 continue
             positive = rng.choice(by_vref[vref])
             negatives = [record for record in records if vref not in record["vrefs"]]
@@ -153,7 +155,10 @@ def build_candidate_sets(
                 for candidate in candidates
             )  # fmt: skip
     if without_text:
-        logger.info("%s task: skipped %d verses with no English text", task, without_text)
+        logger.info(
+            "%s task: skipped %d queries for %d verses with no English text",
+            task, without_text, len(vrefs_without_text),
+        )  # fmt: skip
     if skipped:
         logger.info("%s task: skipped %d verses with fewer than %d negatives", task, skipped, num_candidates - 1)
     return pd.DataFrame(rows, columns=CANDIDATE_COLUMNS)
