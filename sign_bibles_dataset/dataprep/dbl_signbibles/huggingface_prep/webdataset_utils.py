@@ -231,8 +231,8 @@ def list_webdataset_contents(path):
             if "json" in sample:
                 try:
                     metadata = json.loads(sample["json"])
-                except:
-                    pass
+                except (TypeError, ValueError):
+                    pass  # leave metadata empty when the sample's json is not valid JSON text
 
             # Get available components
             components = [k for k in sample.keys() if k not in ["__key__", "json"]]

@@ -1,6 +1,7 @@
 # vref_lookup.py
 import csv
 import re
+from functools import lru_cache
 from pathlib import Path
 
 BOOK_MAP_PATH = Path(__file__).parent / "data" / "usfm_book_identifiers.csv"
@@ -8,17 +9,15 @@ BOOK_MAP_PATH = Path(__file__).parent / "data" / "usfm_book_identifiers.csv"
 BUNDLED_BIBLE_PATH = Path(__file__).parent / "data" / "eng-engbsb.txt"
 
 
-def load_vref_map(vref_path: str) -> dict[str, int]:    
+def load_vref_map(vref_path: str) -> dict[str, int]:
     with open(vref_path, encoding="utf-8") as f:
         vref_map = {line.strip(): idx for idx, line in enumerate(f) if line.strip()}
-        print(vref_map)
-        print(vref_map["DAN 6:1"])
         if "DAN 5:31" not in vref_map and "DAN 6:1" in vref_map:
-            # in some bibles, this is DAN 6:1
+            # TODO: replace with a proper versification mapping (BibleNLP/sign-bibles-dataset#46).
+            # English DAN 5:31 is DAN 6:1 in the Original versification used by vref.txt, and
+            # other verses differ the same way. See also BibleNLP/ebible#43 and #69.
             vref_map["DAN 5:31"] = vref_map["DAN 6:1"]
         return vref_map
-
-
 
 
 def load_bible_lines(bible_path: str) -> list[str]:
@@ -26,12 +25,26 @@ def load_bible_lines(bible_path: str) -> list[str]:
         return [line.strip() for line in f]
 
 
+@lru_cache(maxsize=4)
+def _cached_bible_lines(bible_path: Path) -> tuple[str, ...]:
+    return tuple(load_bible_lines(bible_path))
+
+
 def get_bible_verse_by_vref_index(vref_index: int, bible_path: Path | None = None) -> str:
-    if bible_path is None:
-        bible_path = BUNDLED_BIBLE_PATH
-    bible_lines = load_bible_lines(bible_path)
-    if not 0 < vref_index < len(bible_lines):
-        return ""
+    """
+    Text of the verse on line ``vref_index`` of the Bible file (line 0 is GEN 1:1).
+
+    Returns "" when the translation has no text for that verse (an empty line).
+    The file is read once per path.
+
+    Raises:
+        IndexError: ``vref_index`` is negative or past the end of the file, which
+            means a bad vref index or the wrong Bible file.
+    """
+    bible_path = Path(bible_path or BUNDLED_BIBLE_PATH)
+    bible_lines = _cached_bible_lines(bible_path)
+    if not 0 <= vref_index < len(bible_lines):
+        raise IndexError(f"vref index {vref_index} is outside {bible_path.name} (0 to {len(bible_lines) - 1})")
     return bible_lines[vref_index]
 
 

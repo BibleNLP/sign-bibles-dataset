@@ -48,7 +48,7 @@ def process_video(video_path, output_dir):
     # Get video properties
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    fps = int(cap.get(cv2.CAP_PROP_FPS))
+    fps = cap.get(cv2.CAP_PROP_FPS)
 
     # Create output directory
     os.makedirs(output_dir, exist_ok=True)

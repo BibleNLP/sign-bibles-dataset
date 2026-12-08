@@ -57,7 +57,17 @@ def extract_queries(language_subset: str, sample_count: int | None) -> pd.DataFr
     return pd.DataFrame(queries)
 
 
-def main(language_subset: str, sample_count: int, output_path: Path | None = None):
+def parse_sample_count(value: str) -> int | None:
+    """Parse --sample-count: a positive integer, or "all" for no limit."""
+    if value.lower() == "all":
+        return None
+    count = int(value)
+    if count <= 0:
+        raise argparse.ArgumentTypeError('must be a positive integer or "all"')
+    return count
+
+
+def main(language_subset: str, sample_count: int | None, output_path: Path | None = None):
     queries_df = extract_queries(language_subset=language_subset, sample_count=sample_count)
     unique_video_ids = queries_df["video_id"].unique().tolist()
 
@@ -82,7 +92,12 @@ if __name__ == "__main__":
         type=str,
         help="Language subset to download (default: all configs)",
     )
-    parser.add_argument("--sample-count", default=10, type=int, help="Number of samples to parse (default: 10)")
+    parser.add_argument(
+        "--sample-count",
+        default=10,
+        type=parse_sample_count,
+        help='Number of samples to parse, or "all" (default: 10)',
+    )
     parser.add_argument(
         "--output-path",
         type=Path,

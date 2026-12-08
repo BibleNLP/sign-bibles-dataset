@@ -44,16 +44,16 @@ def main(input_dir: Path, output_csv: Path, generate_random: bool = True):
     print(f"Wrote \n{combined_preds_out.resolve()}")
 
     results_df = evaluate_prediction(combined_gt_out, combined_preds_out)
-
+    results_df.to_csv(output_csv, index=False)
     print(f"Saved evaluation results to {Path(output_csv).resolve()}")
 
     if generate_random:
         random_results_collector = []
         for i in range(30):
             k = int(results_df["avg_segments_ranked"][0])
-            predictions_df = generate_predictions(combined_gt, k, mode="random")
+            predictions_df = generate_predictions(combined_gt, k, mode="random", seed=i)
             predictions_df_out = input_dir / f"random_basedline_predictions_{i}.csv"
-            predictions_df.to_csv(predictions_df_out)
+            predictions_df.to_csv(predictions_df_out, index=False)
 
             random_results_eval_df = evaluate_prediction(combined_gt_out, predictions_df_out)
             random_results_collector.append(random_results_eval_df)
@@ -62,7 +62,7 @@ def main(input_dir: Path, output_csv: Path, generate_random: bool = True):
         print(random_eval)
         random_eval = random_eval.drop(columns=["precision_at_10", "recall_at_10"])
 
-        print(f"AVERAGE OF RANDOM")
+        print("AVERAGE OF RANDOM")
         random_eval_mean_df = random_eval.mean(numeric_only=True).to_frame().T
         print(random_eval_mean_df)
 
@@ -80,7 +80,9 @@ def main(input_dir: Path, output_csv: Path, generate_random: bool = True):
         }
     )
 
-    results_df = results_df.drop(columns=["precision_at_10", "recall_at_10"])
+    results_df = results_df.drop(
+        columns=["precision_at_10", "recall_at_10", "queries", "queries_without_predictions"]
+    )
     results_df["Window"] = input_dir.name.split("_")[0].split("windowsize")[1]
     results_df["Step"] = input_dir.name.split("_")[1].split("step")[1]
 
