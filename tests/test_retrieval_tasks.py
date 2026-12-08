@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from sign_bibles_dataset.dataprep.dbl_signbibles.ebible_utils.vref_lookup import get_bible_verse_by_vref_index
 from sign_bibles_dataset.tasks.text2video.retrieval import build_tasks, evaluate
 from sign_bibles_dataset.tasks.text2video.retrieval.build_tasks import (
     add_splits,
@@ -127,6 +128,17 @@ def test_units_from_metadata(metadata):
     assert first["vrefs"].iloc[1] == frozenset({MAT + 2, MAT + 3})
 
 
+def test_repeated_metadata_rows_are_dropped(metadata, caplog):
+    """The published shards repeat some samples; a repeat must not become a second candidate."""
+    repeated = pd.concat([metadata, metadata.iloc[:3]], ignore_index=True)
+    with caplog.at_level("WARNING"):
+        videos, segments = units_from_metadata(repeated)
+    assert "Dropping 3 repeated metadata rows" in caplog.text
+    expected_videos, expected_segments = units_from_metadata(metadata)
+    assert videos["candidate_id"].tolist() == expected_videos["candidate_id"].tolist()
+    assert segments["candidate_id"].tolist() == expected_segments["candidate_id"].tolist()
+
+
 def test_segments_are_numbered_by_start_frame_and_merge_duplicate_spans():
     row = {
         "key": "ase_x",
@@ -188,6 +200,20 @@ def test_query_text_is_the_verse(units):
     assert row["vref"] == "GEN 1:1"
     assert row["query_text"].startswith("In the beginning")
     assert row["query_id"] == f"video/{row['subset']}/train/{GEN}"
+
+
+def test_verses_without_english_text_are_skipped(units, caplog):
+    """ACT 8:37 is cited by sign videos but has no text in the bundled English Bible."""
+    act_8_37 = VREF_NAMES.index("ACT 8:37")
+    assert get_bible_verse_by_vref_index(act_8_37) == ""
+    videos = units[0].copy()
+    first = videos.index[videos["split"] == "train"][0]
+    videos.at[first, "vrefs"] = videos.at[first, "vrefs"] | {act_8_37}
+    with caplog.at_level("INFO"):
+        candidates = build_candidate_sets(videos, "video", VREF_NAMES)
+    assert act_8_37 not in set(candidates["vref_index"])
+    assert candidates["query_text"].str.len().gt(0).all()
+    assert "skipped 1 verses with no English text" in caplog.text
 
 
 def test_candidate_sets_are_reproducible(units):

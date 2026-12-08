@@ -46,6 +46,20 @@ python -m sign_bibles_dataset.tasks.text2video.retrieval.evaluate candidates.csv
 Results are reported per task, subset and split. With 10 candidates and one relevant, random ranking
 gives MRR of about 0.29 and recall@5 of 0.5.
 
+## On the published data (December 2026)
+
+Built from the metadata of all 1,653 shards of `bible-nlp/sign-bibles` (8,103 samples), with the
+default seed:
+
+* 376 samples appear in two shards with identical files (368 of them Kenyan Sign Language). Repeats
+  are dropped by key.
+* 28 cited verses have no text in the bundled English Bible (e.g. ACT 8:37, MRK 9:44) and are skipped.
+* About 25,700 queries per task. Esl, eso, ins, nsp and sqs have no test or validation queries,
+  because their videos cover no held-out book; mzy has no validation queries.
+* Outside ASL, nearly every video has a single transcript span covering the whole video, so the
+  `segment` task is close to the `video` task for every other language.
+* The random baseline scores MRR ≈ 0.29 and recall@5 ≈ 0.5 on every subset and split, as expected.
+
 ## Open choices
 
 * The query is a single verse. Segments often span several verses; a segment-level query (all of a

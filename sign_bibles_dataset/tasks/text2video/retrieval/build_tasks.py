@@ -59,6 +59,12 @@ def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
     Returns (videos, segments). ``candidate_id`` is the video key, or
     ``<key>#<seg_idx>`` with segments numbered by start frame within a video.
     """
+    duplicated = metadata["key"].duplicated()
+    if duplicated.any():
+        # The published shards repeat some samples (same key, same files) in more than one shard.
+        logger.warning("Dropping %d repeated metadata rows (same key)", int(duplicated.sum()))
+        metadata = metadata[~duplicated]
+
     video_rows, segment_rows = [], []
     for row in metadata.itertuples(index=False):
         transcripts = json.loads(row.transcripts_json) if isinstance(row.transcripts_json, str) else []
@@ -105,12 +111,12 @@ def build_candidate_sets(
     For each verse in a (subset, split) group one unit containing it is the
     relevant candidate and ``num_candidates - 1`` units without it are the
     negatives. For the ``segment`` task every candidate comes from a different
-    video. Verses without enough negatives are skipped.
+    video. Verses with no English text, or without enough negatives, are skipped.
     """
     if task not in TASKS:
         raise ValueError(f"Unknown task: {task}")
     rng = random.Random(seed)
-    rows, skipped = [], 0
+    rows, skipped, without_text = [], 0, 0
     usable = units[units["split"].notna() & (units["split"] != MIXED)]
 
     for (subset, split), group in tqdm(usable.groupby(["subset", "split"], sort=True), desc=f"{task} task"):
@@ -125,6 +131,10 @@ def build_candidate_sets(
             vrefs = sorted(rng.sample(vrefs, max_queries_per_group))
 
         for vref in vrefs:
+            query_text = get_bible_verse_by_vref_index(vref)
+            if not query_text:  # the English Bible has no text for it, e.g. ACT 8:37
+                without_text += 1
+                continue
             positive = rng.choice(by_vref[vref])
             negatives = [record for record in records if vref not in record["vrefs"]]
             if task == "segment":
@@ -134,7 +144,6 @@ def build_candidate_sets(
                 continue
             candidates = [positive, *rng.sample(negatives, num_candidates - 1)]
             rng.shuffle(candidates)
-            query_text = get_bible_verse_by_vref_index(vref)
             rows.extend(
                 {"task": task, "query_id": f"{task}/{subset}/{split}/{vref}", "subset": subset, "split": split,
                  "vref_index": vref, "vref": vref_names[vref], "query_text": query_text,
@@ -143,6 +152,8 @@ def build_candidate_sets(
                  "relevant": candidate is positive}
                 for candidate in candidates
             )  # fmt: skip
+    if without_text:
+        logger.info("%s task: skipped %d verses with no English text", task, without_text)
     if skipped:
         logger.info("%s task: skipped %d verses with fewer than %d negatives", task, skipped, num_candidates - 1)
     return pd.DataFrame(rows, columns=CANDIDATE_COLUMNS)
