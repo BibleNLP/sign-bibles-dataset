@@ -361,16 +361,23 @@ def test_build_and_evaluate_from_the_command_line(metadata, tmp_path: Path):
     ("key", "expected"),
     [
         ("ase_chronological_bible_translation_in_american_sign_language_cbt-049-ase-2-intro _ john announces", "intro"),
+        ("ase_chronological_bible_translation_in_american_sign_language_cbt-027-ase-2-passage _ israel", "passage"),
         (
             "rsl_chronological_bible_translation_in_russian_sign_language_cbs-087-rsl-4-more_info the  church",
             "more_info",
         ),
+        ("rsl_chronological_bible_translation_in_russian_sign_language_cbs-002-rsl-5-dialogue_x", "dialogue"),
         (
             "mis_chronological_bible_translation_in_kerala_sign_language_cbs-024-ker-4-more info _ golden calf",
             "more_info",
         ),
-        ("xki_chronological_bible_translation_in_kenyan_sign_language_cbs-036-xki-3-passage _ three men", "passage"),
-        ("mzy_mozambican_sign_language_bible_mat_05", ""),
+        ("mis_chronological_bible_translation_in_south_sudanese_sign_language_fgh-04-sssl-3-story _ cain", "passage"),
+        ("esl_chronological_bible_translation_in_egyptian_sign_language_cbt-001-esl-3_bible_god creates", "passage"),
+        ("esl_chronological_bible_translation_in_egyptian_sign_language_cbt-001-esl-1_topic_god creates", "topic"),
+        ("nsp_chronological_bible_translation_in_nepali_sign_language_cbt-053-nsp-3-the birth of jesus", "passage"),
+        ("nsp_chronological_bible_translation_in_nepali_sign_language_cbt-053-nsp-2-the birth of jesus", "intro"),
+        ("bqn_chronological_bible_translation_in_bulgarian_sign_language_cbt-000-bqn-0 _bible timeline", "overview"),
+        ("eso_the_bible_in_estonian_sign_language_luk_1_1-4", ""),
     ],
 )
 def test_video_type_reads_the_story_part_from_the_key(key, expected):
@@ -382,3 +389,17 @@ def test_candidates_carry_the_video_type():
     videos, segments = units_from_metadata(metadata)
     assert videos["video_type"].tolist() == ["passage", ""]
     assert set(segments["video_type"]) == {"passage", ""}
+
+
+def test_only_scripture_videos_are_candidates_by_default(tmp_path):
+    rows = [video(f"ase_cbt-{i:03d}-ase-3-passage _ x", MAT + 10 * i) for i in range(12)]
+    rows += [video(f"ase_cbt-{i:03d}-ase-2-intro _ x", MAT + 10 * i) for i in range(12)]
+    pd.DataFrame(rows).to_parquet(tmp_path / "metadata.parquet")
+
+    build_tasks.main([str(tmp_path / "metadata.parquet"), "--output-dir", str(tmp_path / "default")])
+    build_tasks.main([str(tmp_path / "metadata.parquet"), "--output-dir", str(tmp_path / "all"), "--all-story-parts"])
+
+    default = pd.read_csv(tmp_path / "default" / "video_ranking_candidates.csv")
+    every_part = pd.read_csv(tmp_path / "all" / "video_ranking_candidates.csv")
+    assert set(default["video_type"]) == {"passage"}
+    assert set(every_part["video_type"]) == {"passage", "intro"}

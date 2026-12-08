@@ -9,6 +9,18 @@ Draft implementation of the two retrieval tasks, built from dataset metadata onl
 
 Negatives never contain the query verse.
 
+## Which videos are candidates
+
+Most of the dataset is Chronological Bible Translation (CBT). Each CBT story comes as numbered parts:
+1 topic, 2 intro, 3 passage, 4 more info, 5 dialogue. The verse reference comes from DBL's metadata,
+which gives one reference per story (a `division` in `metadata.xml`), so every part of a story carries
+the passage's verses. Only the passage translates them; the other parts introduce or discuss the story.
+
+By default only passages, and videos that are not CBT story parts at all, are candidates. The part is
+read from the video's key and written to the `video_type` column (`passage`, `intro`, ..., or empty for
+a non-CBT video). `--all-story-parts` keeps every part, which treats DBL's story-level reference as
+saying that each part contains the verses.
+
 ## Splits
 
 Splits are by verse, not by video: every Bible book belongs to one split (`splits.py`), and a video or
@@ -65,14 +77,16 @@ default seed:
 * 8 cited verses have no text in the bundled English Bible (BSB), because it follows the critical text
   and leaves out ACT 8:37, ACT 28:29, LUK 23:17, MRK 7:16, 9:44, 9:46, 11:26 and 15:28. Their 28
   queries (one per subset and split citing them) are skipped.
-* About 25,700 queries per task. Esl, eso, ins, nsp and sqs have no test or validation queries,
-  because their videos cover no held-out book; mzy has no validation queries.
+* Of 7,727 videos, 1,680 are CBT passages and 92 are not CBT story parts. The other 5,955 are
+  topic, intro, more info, dialogue or overview parts, which the tasks leave out by default.
+* About 24,500 queries per task. Esl, eso, ins, mzy and nsp have no test or validation queries,
+  because their passages cover no held-out book; sqs has too few passages for 10 candidates.
 * Outside ASL, nearly every video has a single transcript span covering the whole video, so the
   `segment` task is close to the `video` task for every other language.
 * The random baseline scores MRR ≈ 0.29 and recall@5 ≈ 0.5 on every subset and split, as expected.
-* Ranking candidates by duration, longest first, without looking at the query, scores MRR 0.33 to 0.39
-  on every subset except ASL (0.24 to 0.26), because a longer unit covers more verses. Negatives matched
-  for duration would remove this shortcut.
+* Ranking candidates by duration, longest first, without looking at the query, scores test MRR 0.45 to
+  0.53 on every subset except ASL (0.41 for videos, 0.28 for segments), because a longer passage covers
+  more verses. Negatives matched for duration, or for number of verses, would remove this shortcut.
 * One shard (`ase/..._expanded_with_more_information/shard_00048-train.tar`) is an empty tar.
 
 ## Open choices

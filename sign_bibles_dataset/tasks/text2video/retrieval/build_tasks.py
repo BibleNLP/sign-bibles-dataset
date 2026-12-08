@@ -52,16 +52,33 @@ CANDIDATE_COLUMNS = [
     "candidate_id", "video_key", "video_type", "start_frame", "end_frame", "relevant",
 ]  # fmt: skip
 
-# Chronological Bible Translation keys name the part of the story a video is, e.g.
-# "..._cbs-036-rsl-3-passage _ three men ...". Every part is labelled with the whole passage's verses,
-# but only the "passage" part translates them directly.
-_CBT_PART = re.compile(r"-\d+-(topic|intro|passage|story|more[_ ]info|dialogue)\b")
+# Chronological Bible Translation (CBT) stories come as numbered parts: 1 topic, 2 intro, 3 passage,
+# 4 more info, 5 dialogue (part 0 is an overview such as a Bible timeline). DBL gives the verse
+# reference per story, so every part carries the whole passage's verses, but only the passage
+# translates them. Keys name the part ("..._cbs-036-rsl-3-passage _ three men"), some projects call
+# it "story" or "bible", and a few give only its number ("..._cbt-053-nsp-3-the birth of jesus").
+_CBT_PART_NAME = re.compile(r"-\d[-_ ]+(topic|intro|passage|story|bible|more[_ ]info|dialogue)(?![a-z])")
+_CBT_PART_NUMBER = re.compile(r"-\d{2,3}-[a-z]+-(\d)(?!\d)")
+_PART_NAMES = {"story": "passage", "bible": "passage", "more info": "more_info"}
+_PART_NUMBERS = {"0": "overview", "1": "topic", "2": "intro", "3": "passage", "4": "more_info", "5": "dialogue"}
+# Videos that translate the verses they are labelled with: CBT passages, and videos that are not CBT
+# story parts at all (e.g. a Gospel translated verse by verse).
+SCRIPTURE_VIDEO_TYPES = frozenset({"passage", ""})
 
 
 def video_type(key: str) -> str:
-    """The story part of a Chronological Bible Translation video ("intro", "passage", ...), else ""."""
-    match = _CBT_PART.search(key)
-    return match.group(1).replace(" ", "_") if match else ""
+    """
+    The CBT story part of a video ("topic", "intro", "passage", "more_info", "dialogue" or "overview").
+
+    Returns "" for a video that is not part of a CBT story.
+    """
+    number = _CBT_PART_NUMBER.search(key)
+    if number and number.group(1) == "0":
+        return "overview"
+    name = _CBT_PART_NAME.search(key)
+    if name:
+        return _PART_NAMES.get(name.group(1), name.group(1))
+    return _PART_NUMBERS.get(number.group(1), "") if number else ""
 
 
 def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -196,6 +213,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--max-queries-per-group", type=int, default=1000, help="Per subset and split; 0 = no limit")
     parser.add_argument("--validation-fraction", type=float, default=DEFAULT_VALIDATION_FRACTION)
     parser.add_argument("--test-fraction", type=float, default=DEFAULT_TEST_FRACTION)
+    parser.add_argument(
+        "--all-story-parts",
+        action="store_true",
+        help="Use every CBT story part as a candidate, not only the passages that translate the verses",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
@@ -210,6 +232,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     book_split_table(vref_books, book_splits).to_csv(args.output_dir / "book_splits.csv", index=False)
     for task, units in (("video", videos), ("segment", segments)):
+        if not args.all_story_parts:
+            scripture = units["video_type"].isin(SCRIPTURE_VIDEO_TYPES)
+            logger.info("%s task: left out %d CBT story parts other than passages", task, int((~scripture).sum()))
+            units = units[scripture]
         units = add_splits(units, vref_books, book_splits)
         mixed = int((units["split"] == MIXED).sum())
         if mixed:
