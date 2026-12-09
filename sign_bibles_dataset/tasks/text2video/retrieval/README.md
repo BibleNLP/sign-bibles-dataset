@@ -115,7 +115,10 @@ default seed:
 A random negative can still be relevant in meaning: another Gospel's telling of the same event, a
 quotation, or a repeated formula ("He who has an ear, let him hear"). We measured how often this
 happens in the default candidate sets (English BSB text of each query verse against the verses of its
-9 negatives):
+9 negatives). The verse text is only a proxy: what we would want to know is whether a signed segment
+actually conveys the query's meaning, and the annotations do not capture that. They give each video or
+segment its verse references, nothing about what else it is relevant to.
+
 
 * **Near-duplicates are rare.** At most 0.3% of queries have a negative whose verse text is nearly the
   same as the query's (sentence-embedding cosine similarity of 0.85 or more). The share is the same with
