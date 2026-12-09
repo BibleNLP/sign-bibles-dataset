@@ -138,7 +138,7 @@ def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
         transcripts = json.loads(row.transcripts_json) if isinstance(row.transcripts_json, str) else []
         spans: dict[tuple[int, int], set[int]] = {}
         for transcript in transcripts:
-            if "start_frame" not in transcript or "end_frame" not in transcript:
+            if transcript.get("start_frame") is None or transcript.get("end_frame") is None:
                 continue
             span = (int(transcript["start_frame"]), int(transcript["end_frame"]))
             spans.setdefault(span, set()).update(int(v) for v in transcript.get(VREF_KEY, []))

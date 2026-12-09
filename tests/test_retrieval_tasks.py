@@ -89,9 +89,10 @@ def test_zero_fractions_put_everything_in_train():
     assert set(splits.values()) == {"train"}
 
 
-def test_bad_fractions_are_rejected():
-    with pytest.raises(ValueError, match="must be in"):
-        assign_book_splits(VREF_BOOKS, validation_fraction=0.6, test_fraction=0.5)
+@pytest.mark.parametrize(("validation", "test"), [(0.6, 0.5), (0.3, -0.1), (-0.1, 0.3)])
+def test_bad_fractions_are_rejected(validation, test):
+    with pytest.raises(ValueError, match="non-negative and sum to less than 1"):
+        assign_book_splits(VREF_BOOKS, validation_fraction=validation, test_fraction=test)
 
 
 def test_book_table_is_in_canonical_order_and_complete():
@@ -490,3 +491,15 @@ def test_build_tasks_puts_a_small_language_in_the_unseen_language_split(tmp_path
 )
 def test_video_name_is_short_and_readable(key, expected):
     assert video_name(key) == expected
+
+
+def test_transcripts_with_null_frames_are_not_segments():
+    metadata = pd.DataFrame(
+        [{"key": "ase_x", "subset": "ase", "transcripts_json": json.dumps(
+            [{"start_frame": None, "end_frame": None, "biblenlp-vref": [MAT]},
+             {"start_frame": 0, "end_frame": 9, "biblenlp-vref": [MAT + 1]}]
+        )}]
+    )  # fmt: skip
+    videos, segments = units_from_metadata(metadata)
+    assert videos["vrefs"].tolist() == [frozenset({MAT, MAT + 1})]
+    assert segments["vrefs"].tolist() == [frozenset({MAT + 1})]

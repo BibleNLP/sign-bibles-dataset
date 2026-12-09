@@ -41,8 +41,8 @@ def assign_book_splits(
     test_fraction: float = DEFAULT_TEST_FRACTION,
 ) -> dict[str, str]:
     """Map each book to a split so that test and validation get about their share of verses."""
-    if not 0 <= validation_fraction + test_fraction < 1:
-        raise ValueError("validation_fraction + test_fraction must be in [0, 1)")
+    if validation_fraction < 0 or test_fraction < 0 or validation_fraction + test_fraction >= 1:
+        raise ValueError("validation_fraction and test_fraction must be non-negative and sum to less than 1")
     verse_counts = pd.Series(vref_books).value_counts(sort=False)
     books = sorted(verse_counts.index)
     random.Random(seed).shuffle(books)

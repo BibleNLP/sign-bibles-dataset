@@ -16,6 +16,7 @@ import argparse
 import io
 import json
 import logging
+import sys
 import tarfile
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -130,13 +131,17 @@ def fetch_metadata(
 
     Shards that fail to read are logged and left out; the DataFrame's
     ``attrs["failed_shards"]`` lists them.
+
+    Raises:
+        RuntimeError: no shard could be read.
+
     """
     shards = list_shards(subsets, repo)
     if not shards:
         raise ValueError(f"No shards found for subsets {subsets!r} in {repo}")
 
     def read_shard(shard: str) -> list[dict]:
-        with open_remote_tar(shard_url(shard, repo)) as tar:
+        with requests.Session() as session, open_remote_tar(shard_url(shard, repo), session) as tar:
             return rows_from_tar(tar, shard)
 
     rows: list[dict] = []
@@ -146,10 +151,13 @@ def fetch_metadata(
         for future in tqdm(as_completed(futures), total=len(futures), desc="shards", disable=not progress):
             try:
                 rows.extend(future.result())
-            except (OSError, requests.RequestException, tarfile.TarError) as error:
+            # ValueError covers corrupt JSON and text, KeyError a response without Content-Length.
+            except (OSError, requests.RequestException, tarfile.TarError, ValueError, KeyError) as error:
                 logger.warning("Could not read %s: %r", futures[future], error)
                 failed.append(futures[future])
 
+    if not rows:
+        raise RuntimeError(f"Could not read any of the {len(shards)} shards: {', '.join(sorted(failed))}")
     metadata = pd.DataFrame(rows).sort_values(["shard", "key"], ignore_index=True)
     metadata.attrs["failed_shards"] = sorted(failed)
     return metadata
@@ -168,7 +176,8 @@ def fetch_video_bytes(row: pd.Series | dict, repo: str = HUB_REPO, max_bytes: in
         raise ValueError(f"{row['key']} has no mp4")
     if size > max_bytes:
         raise ValueError(f"{row['key']} is {size / 1e6:.0f} MB, more than max_bytes ({max_bytes / 1e6:.0f} MB)")
-    return HttpRangeFile(shard_url(row["shard"], repo)).read_range(int(offset), int(size))
+    with requests.Session() as session:
+        return HttpRangeFile(shard_url(row["shard"], repo), session).read_range(int(offset), int(size))
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -177,16 +186,22 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--subsets", nargs="+", help="Language subsets, e.g. ase mzy (default: all)")
     parser.add_argument("--workers", type=int, default=16)
     parser.add_argument("--repo", default=HUB_REPO)
+    parser.add_argument(
+        "--allow-partial", action="store_true", help="Write the samples that could be read even if some shards failed"
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # huggingface_hub logs every request at INFO
 
     metadata = fetch_metadata(args.subsets, args.workers, args.repo)
-    metadata.to_parquet(args.output, index=False)
     failed = metadata.attrs["failed_shards"]
-    logger.info("%d samples from %d shards -> %s", len(metadata), metadata["shard"].nunique(), args.output)
     if failed:
         logger.warning("%d shards could not be read: %s", len(failed), ", ".join(failed))
+        if not args.allow_partial:
+            # Tasks built from incomplete metadata would silently differ from the published ones.
+            sys.exit(f"Not writing {args.output}: retry, or pass --allow-partial to write what was read")
+    metadata.to_parquet(args.output, index=False)
+    logger.info("%d samples from %d shards -> %s", len(metadata), metadata["shard"].nunique(), args.output)
 
 
 if __name__ == "__main__":
