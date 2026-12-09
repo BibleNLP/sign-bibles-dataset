@@ -12,6 +12,7 @@ from sign_bibles_dataset.tasks.text2video.retrieval.build_tasks import (
     add_splits,
     build_candidate_sets,
     units_from_metadata,
+    video_name,
     video_type,
 )
 from sign_bibles_dataset.tasks.text2video.retrieval.evaluate import evaluate_rankings, random_predictions
@@ -378,6 +379,11 @@ def test_build_and_evaluate_from_the_command_line(metadata, tmp_path: Path):
         ("nsp_chronological_bible_translation_in_nepali_sign_language_cbt-053-nsp-2-the birth of jesus", "intro"),
         ("bqn_chronological_bible_translation_in_bulgarian_sign_language_cbt-000-bqn-0 _bible timeline", "overview"),
         ("eso_the_bible_in_estonian_sign_language_luk_1_1-4", ""),
+        (
+            "ase_chronological_bible_translation_in_american_sign_language_119_introductions_and_passages_"
+            "expanded_with_more_information_2-cbt58-introduction",
+            "intro",
+        ),
     ],
 )
 def test_video_type_reads_the_story_part_from_the_key(key, expected):
@@ -403,6 +409,7 @@ def test_only_scripture_videos_are_candidates_by_default(tmp_path):
     every_part = pd.read_csv(tmp_path / "all" / "video_ranking_candidates.csv")
     assert set(default["video_type"]) == {"passage"}
     assert set(every_part["video_type"]) == {"passage", "intro"}
+    assert default["video_name"].str.fullmatch(r"ase cbt \d{3} passage").all()
 
 
 def test_subsets_without_enough_test_videos_become_test_only():
@@ -436,3 +443,50 @@ def test_build_tasks_puts_a_small_language_in_the_unseen_language_split(tmp_path
     assert set(default.loc[default["subset"] == "mzy", "split"]) == {build_tasks.UNSEEN_LANGUAGE}
     assert build_tasks.UNSEEN_LANGUAGE not in set(off["split"])
     assert set(default.loc[default["subset"] == "ase", "split"]) == set(off.loc[off["subset"] == "ase", "split"])
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        (
+            "mzy_chronological_bible_translation_in_mozambican_sign_language_cbt-035-mzy-2_intro_jesus is born",
+            "mzy cbt 035 intro",
+        ),
+        (
+            "rsl_chronological_bible_translation_in_russian_sign_language_cbs-036-rsl-3-passage _ three men",
+            "rsl cbs 036 passage",
+        ),
+        (
+            "mis_chronological_bible_translation_in_kerala_sign_language_cbs-024-ker-5-dialogue _ golden calf",
+            "ker cbs 024 dialogue",
+        ),
+        (
+            "mis_chronological_bible_translation_in_south_sudanese_sign_language_kgh-22-sssl-4-more info _ x",
+            "sssl kgh 022 more_info",
+        ),
+        (
+            "mis_chronological_bible_translation_in_west_bengal_sign_language_cbt-bt-085-mis-3_bible_pilate",
+            "mis cbt 085 passage",
+        ),
+        (
+            "ase_chronological_bible_translation_in_american_sign_language_119_introductions_and_passages_cbt-063-ase-3-passage _ x",
+            "ase cbt 063 passage",
+        ),
+        (
+            "ase_chronological_bible_translation_in_american_sign_language_119_introductions_and_passages_"
+            "expanded_with_more_information_cbt-091-2-intro _ stephen",
+            "ase cbt 091 intro expanded",
+        ),
+        (
+            "ase_chronological_bible_translation_in_american_sign_language_119_introductions_and_passages_"
+            "expanded_with_more_information_3-cbt58-passage",
+            "ase cbt 058 passage expanded",
+        ),
+        ("eth_chronological_bible_translation_in_ethiopian_sign_language_042-5_dialogue-etsl", "eth 042 dialogue"),
+        ("eso_the_bible_in_estonian_sign_language_mrk_8_31-1", "eso MRK 8:31-1"),
+        ("eso_the_bible_in_estonian_sign_language_luk_1_1-4", "eso LUK 1:1-4"),
+        ("xyz_something_else", "xyz_something_else"),
+    ],
+)
+def test_video_name_is_short_and_readable(key, expected):
+    assert video_name(key) == expected

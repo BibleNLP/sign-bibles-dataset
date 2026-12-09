@@ -54,8 +54,12 @@ Outputs:
 
 * `book_splits.csv`: book, split, verses
 * `video_ranking_candidates.csv`, `segment_ranking_candidates.csv`: one row per (query, candidate) with
-  `query_id`, `subset`, `split`, `vref`, `query_text`, `candidate_id`, `video_key`, `start_frame`,
-  `end_frame`, `relevant`. A segment's `candidate_id` is `<video key>#<segment number>`.
+  `task`, `query_id`, `subset`, `split`, `vref_index`, `vref`, `query_text`, `candidate_id`, `video_key`,
+  `video_name`, `video_type`, `start_frame`, `end_frame`, `relevant`. A segment's `candidate_id` is
+  `<video key>#<segment number>`. `video_name` is a short name for display, such as
+  `mzy cbt 035 passage` (language, CBT series, story, part) or `eso MRK 3:1-6`, since keys are long.
+  Within a subset of several projects (`mis`) the language is the project's own code (`ker`, `sssl`),
+  and ASL's videos expanded with more information end in `expanded`.
 
 The candidate sets are sampled with `--seed` and are meant to be published as files, so that every
 system is scored on the same sets.
@@ -80,9 +84,9 @@ default seed:
 * 376 samples appear in two shards with identical files (368 of them Kenyan Sign Language). Repeats
   are dropped by key.
 * 8 cited verses have no text in the bundled English Bible (BSB), because it follows the critical text
-  and leaves out ACT 8:37, ACT 28:29, LUK 23:17, MRK 7:16, 9:44, 9:46, 11:26 and 15:28. Their 28
+  and leaves out ACT 8:37, ACT 28:29, LUK 23:17, MRK 7:16, 9:44, 9:46, 11:26 and 15:28. Their 26
   queries (one per subset and split citing them) are skipped.
-* Of 7,727 videos, 1,680 are CBT passages and 92 are not CBT story parts. The other 5,955 are
+* Of 7,727 videos, 1,682 are CBT passages and 88 (all Estonian) are not CBT story parts. The other 5,957 are
   topic, intro, more info, dialogue or overview parts, which the tasks leave out by default.
 * About 24,600 queries per task. Esl, eso, ins, mzy, nsp and sqs have too few passages in the test
   books, so they form `test_unseen_language` (3,128 queries; sqs has only 3 passages, too few for any

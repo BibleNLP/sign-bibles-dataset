@@ -49,7 +49,7 @@ VREF_KEY = "biblenlp-vref"
 TASKS = ("video", "segment")
 CANDIDATE_COLUMNS = [
     "task", "query_id", "subset", "split", "vref_index", "vref", "query_text",
-    "candidate_id", "video_key", "video_type", "start_frame", "end_frame", "relevant",
+    "candidate_id", "video_key", "video_name", "video_type", "start_frame", "end_frame", "relevant",
 ]  # fmt: skip
 
 # Chronological Bible Translation (CBT) stories come as numbered parts: 1 topic, 2 intro, 3 passage,
@@ -59,6 +59,8 @@ CANDIDATE_COLUMNS = [
 # it "story" or "bible", and a few give only its number ("..._cbt-053-nsp-3-the birth of jesus").
 _CBT_PART_NAME = re.compile(r"-\d[-_ ]+(topic|intro|passage|story|bible|more[_ ]info|dialogue)(?![a-z])")
 _CBT_PART_NUMBER = re.compile(r"-\d{2,3}-[a-z]+-(\d)(?!\d)")
+# Two ASL videos per story for stories 58 and 59 put the part number first ("..._2-cbt58-introduction").
+_ASL_PART_FIRST = re.compile(r"_(\d)-cbt\d+-")
 _PART_NAMES = {"story": "passage", "bible": "passage", "more info": "more_info"}
 _PART_NUMBERS = {"0": "overview", "1": "topic", "2": "intro", "3": "passage", "4": "more_info", "5": "dialogue"}
 # Videos that translate the verses they are labelled with: CBT passages, and videos that are not CBT
@@ -72,13 +74,50 @@ def video_type(key: str) -> str:
 
     Returns "" for a video that is not part of a CBT story.
     """
-    number = _CBT_PART_NUMBER.search(key)
+    number = _CBT_PART_NUMBER.search(key) or _ASL_PART_FIRST.search(key)
     if number and number.group(1) == "0":
         return "overview"
     name = _CBT_PART_NAME.search(key)
     if name:
         return _PART_NAMES.get(name.group(1), name.group(1))
     return _PART_NUMBERS.get(number.group(1), "") if number else ""
+
+
+# A story's series, number and language ("cbs-024-ker", "kgh-22-sssl", "cbt-bt-085-mis" in West
+# Bengal, "cbt-091" and "cbt58" in ASL).
+_CBT_STORY = re.compile(r"(?<![a-z])([a-z]{3})(?:-bt)?-?(\d{2,3})(?:-([a-z]{2,4})-)?")
+# Ethiopian story 42's dialogue has no series ("..._042-5_dialogue-etsl").
+_BARE_STORY = re.compile(r"_(\d{3})-\d[-_]")
+# A Bible passage as the key's end ("..._mrk_8_31-1" in Estonian).
+_PASSAGE_KEY = re.compile(r"_([a-z0-9]{3})_(\d+)_(\d+(?:-\d+)?)$")
+_EXPANDED_ASL = "expanded_with_more_information"
+
+
+def video_name(key: str) -> str:
+    """
+    A short, readable name for a video, for display: "rsl cbs 036 passage", "eso MRK 3:1-6".
+
+    The language is the subset, or the project's own code inside a subset that holds several
+    projects ("ker cbs 024 dialogue" in ``mis``). ASL's videos expanded with more information end
+    in "expanded". Falls back to the whole key when the key has no recognisable story or passage.
+    """
+    subset = key.split("_", 1)[0]
+    passage = _PASSAGE_KEY.search(key)
+    if passage and not _CBT_STORY.search(key):
+        book, chapter, verses = passage.groups()
+        return f"{subset} {book.upper()} {chapter}:{verses}"
+    story = _CBT_STORY.search(key)
+    if story:
+        series, number, language = story.groups()
+        words = [language or subset, series, number.zfill(3)]
+    elif bare := _BARE_STORY.search(key):
+        words = [subset, bare.group(1)]
+    else:
+        return key
+    words.append(video_type(key) or "video")
+    if _EXPANDED_ASL in key:
+        words.append("expanded")
+    return " ".join(words)
 
 
 def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -201,7 +240,7 @@ def build_candidate_sets(
                 {"task": task, "query_id": f"{task}/{subset}/{split}/{vref}", "subset": subset, "split": split,
                  "vref_index": vref, "vref": vref_names[vref], "query_text": query_text,
                  "candidate_id": candidate["candidate_id"], "video_key": candidate["video_key"],
-                 "video_type": candidate["video_type"],
+                 "video_name": video_name(candidate["video_key"]), "video_type": candidate["video_type"],
                  "start_frame": candidate["start_frame"], "end_frame": candidate["end_frame"],
                  "relevant": candidate is positive}
                 for candidate in candidates
