@@ -85,7 +85,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Evaluate rankings of retrieval candidate sets")
     parser.add_argument("candidates_csv", type=Path)
     parser.add_argument("predictions_csv", type=Path, nargs="?")
-    parser.add_argument("--split", help="Only evaluate this split (train, validation or test)")
+    parser.add_argument("--split", help="Only evaluate this split (train, validation, test or test_unseen_language)")
     parser.add_argument("--ks", type=int, nargs="+", default=list(DEFAULT_KS))
     parser.add_argument("--output-csv", type=Path)
     parser.add_argument("--random-baseline", type=Path, help="Write random predictions here and evaluate them")

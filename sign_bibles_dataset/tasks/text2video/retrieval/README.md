@@ -30,6 +30,11 @@ language. A video or segment whose verses fall in more than one split is left ou
 Books are shuffled with a seed and dealt to test, then validation, until each holds about 10% of the
 verses in `vref.txt`. The result is written to `book_splits.csv`.
 
+A language with too few videos in the test books for one candidate set (fewer than `--candidates`) goes
+entirely into a fourth split, `test_unseen_language`, with videos from every book. Its verses are in
+train for other languages, so this split tests a sign language that no model was trained on, not
+unseen verses; report it apart from `test`. `--no-unseen-language-split` turns this off.
+
 ## Building
 
 ```
@@ -79,8 +84,9 @@ default seed:
   queries (one per subset and split citing them) are skipped.
 * Of 7,727 videos, 1,680 are CBT passages and 92 are not CBT story parts. The other 5,955 are
   topic, intro, more info, dialogue or overview parts, which the tasks leave out by default.
-* About 24,500 queries per task. Esl, eso, ins, mzy and nsp have no test or validation queries,
-  because their passages cover no held-out book; sqs has too few passages for 10 candidates.
+* About 24,600 queries per task. Esl, eso, ins, mzy, nsp and sqs have too few passages in the test
+  books, so they form `test_unseen_language` (3,128 queries; sqs has only 3 passages, too few for any
+  query).
 * Outside ASL, nearly every video has a single transcript span covering the whole video, so the
   `segment` task is close to the `video` task for every other language.
 * The random baseline scores MRR ≈ 0.29 and recall@5 ≈ 0.5 on every subset and split, as expected.

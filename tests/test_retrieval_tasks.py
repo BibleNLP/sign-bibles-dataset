@@ -403,3 +403,36 @@ def test_only_scripture_videos_are_candidates_by_default(tmp_path):
     every_part = pd.read_csv(tmp_path / "all" / "video_ranking_candidates.csv")
     assert set(default["video_type"]) == {"passage"}
     assert set(every_part["video_type"]) == {"passage", "intro"}
+
+
+def test_subsets_without_enough_test_videos_become_test_only():
+    videos = pd.DataFrame(
+        {
+            "subset": ["big"] * 12 + ["small"] * 3,
+            "split": ["test"] * 10 + ["train"] * 2 + ["test", "train", None],
+        }
+    )
+    assert build_tasks.unseen_language_subsets(videos, min_test_videos=10) == {"small"}
+
+    moved = build_tasks.move_to_unseen_language(videos, {"small"})
+    assert moved["split"].tolist()[:12] == videos["split"].tolist()[:12]
+    assert moved["split"].tolist()[12:14] == [build_tasks.UNSEEN_LANGUAGE] * 2
+    assert pd.isna(moved["split"].iloc[14])
+
+
+def test_build_tasks_puts_a_small_language_in_the_unseen_language_split(tmp_path):
+    jhn = VREF_NAMES.index("JHN 1:1")  # a test book with the default seed
+    rows = [video(f"ase_jhn_{i:02d}", jhn + 10 * i) for i in range(12)]
+    rows += [video(f"mzy_gen_{i:02d}", GEN + 10 * i) for i in range(12)]  # no test-book videos
+    pd.DataFrame(rows).to_parquet(tmp_path / "metadata.parquet")
+
+    build_tasks.main([str(tmp_path / "metadata.parquet"), "--output-dir", str(tmp_path / "default")])
+    build_tasks.main(
+        [str(tmp_path / "metadata.parquet"), "--output-dir", str(tmp_path / "off"), "--no-unseen-language-split"]
+    )
+
+    default = pd.read_csv(tmp_path / "default" / "video_ranking_candidates.csv")
+    off = pd.read_csv(tmp_path / "off" / "video_ranking_candidates.csv")
+    assert set(default.loc[default["subset"] == "mzy", "split"]) == {build_tasks.UNSEEN_LANGUAGE}
+    assert build_tasks.UNSEEN_LANGUAGE not in set(off["split"])
+    assert set(default.loc[default["subset"] == "ase", "split"]) == set(off.loc[off["subset"] == "ase", "split"])

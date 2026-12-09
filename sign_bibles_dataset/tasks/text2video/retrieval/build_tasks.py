@@ -121,6 +121,27 @@ def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
     return pd.DataFrame(video_rows, columns=columns), pd.DataFrame(segment_rows, columns=columns)
 
 
+UNSEEN_LANGUAGE = "test_unseen_language"
+
+
+def unseen_language_subsets(videos: pd.DataFrame, min_test_videos: int) -> set[str]:
+    """Subsets with too few videos in the test books for one candidate set of ``min_test_videos``."""
+    test_counts = videos[videos["split"] == "test"].groupby("subset").size()
+    return {subset for subset in videos["subset"].unique() if test_counts.get(subset, 0) < min_test_videos}
+
+
+def move_to_unseen_language(units: pd.DataFrame, subsets: set[str]) -> pd.DataFrame:
+    """
+    Put every unit of ``subsets`` in the ``test_unseen_language`` split, whatever its books.
+
+    Their verses are in train for other languages, so this tests a sign language no model was
+    trained on, not unseen verses: report it apart from the regular test split.
+    """
+    units = units.copy()
+    units.loc[units["subset"].isin(subsets) & units["split"].notna(), "split"] = UNSEEN_LANGUAGE
+    return units
+
+
 def add_splits(units: pd.DataFrame, vref_books: list[str], book_splits: dict[str, str]) -> pd.DataFrame:
     units = units.copy()
     units["split"] = [split_for_vrefs(vrefs, vref_books, book_splits) for vrefs in units["vrefs"]]
@@ -218,6 +239,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="Use every CBT story part as a candidate, not only the passages that translate the verses",
     )
+    parser.add_argument(
+        "--no-unseen-language-split",
+        action="store_true",
+        help=f"Keep subsets with too few test-book videos in the book splits, not in {UNSEEN_LANGUAGE}",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
@@ -231,12 +257,18 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     book_split_table(vref_books, book_splits).to_csv(args.output_dir / "book_splits.csv", index=False)
+    if not args.all_story_parts:
+        videos = videos[videos["video_type"].isin(SCRIPTURE_VIDEO_TYPES)]
+        segments = segments[segments["video_type"].isin(SCRIPTURE_VIDEO_TYPES)]
+        logger.info("Kept %d CBT passages and non-CBT videos as candidates", len(videos))
+    videos = add_splits(videos, vref_books, book_splits)
+    segments = add_splits(segments, vref_books, book_splits)
+    if not args.no_unseen_language_split:
+        unseen = unseen_language_subsets(videos, args.candidates)
+        logger.info("Test-only (%s) subsets: %s", UNSEEN_LANGUAGE, ", ".join(sorted(unseen)) or "none")
+        videos, segments = move_to_unseen_language(videos, unseen), move_to_unseen_language(segments, unseen)
+
     for task, units in (("video", videos), ("segment", segments)):
-        if not args.all_story_parts:
-            scripture = units["video_type"].isin(SCRIPTURE_VIDEO_TYPES)
-            logger.info("%s task: left out %d CBT story parts other than passages", task, int((~scripture).sum()))
-            units = units[scripture]
-        units = add_splits(units, vref_books, book_splits)
         mixed = int((units["split"] == MIXED).sum())
         if mixed:
             logger.info("%s task: %d of %d units span more than one split and are left out", task, mixed, len(units))
