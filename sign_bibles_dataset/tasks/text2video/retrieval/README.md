@@ -106,6 +106,32 @@ default seed:
 * Which books are test and validation follows from the seed. A hand-picked assignment (for example,
   holding out one Gospel) only needs a different `book_splits` mapping.
 * Fractions are measured over every book in `vref.txt`, including books no video covers.
-* Negatives are random. Hard negatives (#29) are not implemented.
+* Negatives are random. Hard negatives (#29) are not implemented; see below.
 * The "expanded" ASL project (#36) duplicates the plain one. Both can supply the relevant candidate
   for a verse; a duplicate is never used as a negative, because it contains the verse too.
+
+## False negatives and hard negatives
+
+A random negative can still be relevant in meaning: another Gospel's telling of the same event, a
+quotation, or a repeated formula ("He who has an ear, let him hear"). We measured how often this
+happens in the default candidate sets (English BSB text of each query verse against the verses of its
+9 negatives):
+
+* **Near-duplicates are rare.** At most 0.3% of queries have a negative whose verse text is nearly the
+  same as the query's (sentence-embedding cosine similarity of 0.85 or more). The share is the same with
+  all-MiniLM-L6-v2, bge-base-en-v1.5 and Qwen3-Embedding-0.6B. A hand check of 48 flagged pairs found
+  that about half of those at 0.85 or more are real false negatives, and none below 0.80.
+* **Same-event parallels are rare.** Under 1% of queries have a negative from the same pericope in
+  the Aland Gospel synopsis.
+* **Thematic cross-references are common.** About 13% of queries have a negative that OpenBible's
+  cross-references link to the query with 5 or more votes. These are thematic links, not retellings of
+  the query verse, so they are not counted as relevant.
+* **Hard-negative mining can barely change the test sets.** A test pool has only about 13 passage
+  videos per language, so each 10-candidate set already uses 9 of the 12 or so possible negatives.
+  Mining matters for training, where pools are larger.
+* The models disagree on borderline pairs (37 to 40% overlap), so similarity should suggest
+  candidates for a check, not set relevance labels.
+
+Options, not yet implemented: graded relevance (parallels scored as partly relevant, with nDCG next to
+MRR) for evaluation, and mined, filtered hard negatives for training only. This concerns semantic
+retrieval; searching for a particular sign would not have the problem, but OSB has no sign-level labels.
