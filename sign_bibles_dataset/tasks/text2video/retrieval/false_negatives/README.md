@@ -61,3 +61,19 @@ and update the hand-check table and the hand-label AUC column in REPORT.md (`com
 
 OpenBible and N1904 number verses in English versification; they are mapped onto `vref.txt`'s Original
 versification with `load_vref_map(versification="English")`.
+
+## Data sources
+
+* **OpenBible cross-references** (`cross_references.txt`): crowd-voted verse-to-verse links, one per
+  line with a vote count, books in OSIS abbreviations (`Gen.1.1`). Read from the scrollmapper/bible_databases
+  mirror at a pinned commit, because openbible.info itself is not reachable from every network.
+* **Aland synopsis pericopes**, from [N1904](https://github.com/CenterBLC/N1904), the Nestle 1904 Greek
+  New Testament published in the [Text-Fabric](https://annotation.github.io/text-fabric/tf/about/fileformats.html)
+  format. Text-Fabric numbers the words of a text as *nodes* (1, 2, 3, ...); verses and books are nodes
+  too. Each annotation is a *feature* in its own plain-text `.tf` file that gives one value per node: a
+  few `@key=value` metadata lines, a blank line, then one value per line for nodes 1, 2, 3 and so on.
+  A line may start with a node number or range (`1-5,9`) and a tab; otherwise it belongs to the next
+  node. `parallels.py` reads four features for each Gospel word: `book`, `chapter`, `verse` and
+  `AlandSynopEventNr` (its pericope in Kurt Aland's Synopsis of the Four Gospels). Together they map
+  each verse to its pericopes; two verses from different Gospels in one pericope are a parallel. The
+  files are parsed directly, so the Text-Fabric library is not needed.

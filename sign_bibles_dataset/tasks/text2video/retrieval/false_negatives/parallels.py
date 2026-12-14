@@ -81,9 +81,10 @@ def load_openbible_cross_references(
 
 def read_text_fabric_feature(path: Path) -> dict[int, str]:
     """
-    A Text-Fabric node feature: node -> value.
+    One Text-Fabric feature file (N1904's ``.tf`` files), as word or other node number -> value.
 
-    Lines are ``node<TAB>value``, ``a-b,c<TAB>value`` (several nodes) or ``value`` (the next node).
+    After the ``@`` metadata lines and a blank line, each line is ``value`` (for the next node),
+    ``node<TAB>value`` or ``a-b,c<TAB>value`` (several nodes). See README.md, "Data sources".
     """
     values: dict[int, str] = {}
     lines = path.read_text(encoding="utf-8").splitlines()
