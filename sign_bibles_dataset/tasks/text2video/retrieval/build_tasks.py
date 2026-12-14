@@ -120,12 +120,40 @@ def video_name(key: str) -> str:
     return " ".join(words)
 
 
+def _bible_ref(row: object) -> str | None:
+    """The video's DBL Bible reference string, if the metadata has the sample's ``json`` member."""
+    metadata_json = getattr(row, "metadata_json", None)
+    return json.loads(metadata_json).get("bible-ref") if isinstance(metadata_json, str) else None
+
+
+def _valid_vrefs(values: object, n_vrefs: int) -> tuple[set[int], bool]:
+    """
+    The usable ``vref.txt`` line numbers in a transcript's verse list, and whether any entry was not one.
+
+    Python would accept a negative index silently (counting from the end of ``vref.txt``), so it is
+    rejected here along with indices past the end, non-integers and a verse list that is not a list.
+    """
+    if values is None:
+        return set(), False
+    if not isinstance(values, list):
+        return set(), True
+    valid = [v for v in values if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < n_vrefs]
+    return set(valid), len(valid) < len(values)
+
+
 def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Videos and segments with the verses each one covers.
 
     Returns (videos, segments). ``candidate_id`` is the video key, or
     ``<key>#<seg_idx>`` with segments numbered by start frame within a video.
+
+    Malformed annotations are skipped with a warning rather than trusted: a verse entry that is not a
+    line number of ``vref.txt`` (out of range, negative, or not an integer), a transcript without start
+    or end frame, and a transcript that ends before it starts (its verses still count for the video).
+    A video with no usable verse is left out. That is expected for videos without a Bible reference
+    (introductions), and logged for one that has a reference, such as the published Estonian
+    "MRK 8:31-1", whose reference could not be parsed and so has an empty transcript list.
     """
     duplicated = metadata["key"].duplicated()
     if duplicated.any():
@@ -133,22 +161,33 @@ def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
         logger.warning("Dropping %d repeated metadata rows (same key)", int(duplicated.sum()))
         metadata = metadata[~duplicated]
 
+    n_vrefs = len(load_vref_books())
+    problems: dict[str, list[str]] = {"bad verse entries": [], "backwards frame spans": [], "no usable verses": []}
     video_rows, segment_rows = [], []
     for row in metadata.itertuples(index=False):
         transcripts = json.loads(row.transcripts_json) if isinstance(row.transcripts_json, str) else []
         spans: dict[tuple[int, int], set[int]] = {}
+        video_vrefs: set[int] = set()
         for transcript in transcripts:
+            vrefs, bad = _valid_vrefs(transcript.get(VREF_KEY, []), n_vrefs)
+            if bad:
+                problems["bad verse entries"].append(row.key)
+            video_vrefs |= vrefs
             if transcript.get("start_frame") is None or transcript.get("end_frame") is None:
                 continue
             span = (int(transcript["start_frame"]), int(transcript["end_frame"]))
-            spans.setdefault(span, set()).update(int(v) for v in transcript.get(VREF_KEY, []))
+            if span[1] < span[0]:
+                problems["backwards frame spans"].append(row.key)
+                continue
+            spans.setdefault(span, set()).update(vrefs)
 
-        video_vrefs = {int(v) for transcript in transcripts for v in transcript.get(VREF_KEY, [])}
         if video_vrefs:
             video_rows.append(
                 {"candidate_id": row.key, "video_key": row.key, "video_type": video_type(row.key), "subset": row.subset,
                  "start_frame": pd.NA, "end_frame": pd.NA, "vrefs": frozenset(video_vrefs)}
             )  # fmt: skip
+        elif transcripts or _bible_ref(row):  # has a reference (e.g. intros have none) but no usable verse
+            problems["no usable verses"].append(row.key)
         for seg_idx, (span, vrefs) in enumerate(sorted(spans.items())):
             if vrefs:
                 segment_rows.append(
@@ -156,6 +195,10 @@ def units_from_metadata(metadata: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
                      "subset": row.subset,
                      "start_frame": span[0], "end_frame": span[1], "vrefs": frozenset(vrefs)}
                 )  # fmt: skip
+    for problem, keys in problems.items():
+        if keys:
+            unique = sorted(set(keys))
+            logger.warning("Skipped %s in %d videos, e.g. %s", problem, len(unique), ", ".join(unique[:3]))
     columns = ["candidate_id", "video_key", "video_type", "subset", "start_frame", "end_frame", "vrefs"]
     return pd.DataFrame(video_rows, columns=columns), pd.DataFrame(segment_rows, columns=columns)
 
