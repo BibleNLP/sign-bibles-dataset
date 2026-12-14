@@ -2,7 +2,8 @@
 Download the outside verse-relation lists that the false-negative measurement uses.
 
 * OpenBible.info cross-references (CC-BY, export of 2024-11-04), from the scrollmapper/bible_databases mirror.
-* Aland Gospel synopsis pericope numbers, from the N1904 Text-Fabric dataset (CenterBLC/N1904).
+* Aland Gospel synopsis pericope numbers (which event each Gospel verse tells), from the N1904
+  Text-Fabric dataset (CenterBLC/N1904). README.md, "Data sources", explains the format.
 
 Both are pinned to a commit, so that a rerun reads the same data.
 

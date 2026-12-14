@@ -4,7 +4,8 @@ Flag every (query verse, negative candidate) pair of the retrieval tasks that sh
 For each negative, against every verse it covers:
 
 * ``xref_votes``: the highest OpenBible vote count of a cross-reference to the query verse
-* ``aland_vref``: a verse in the same Aland synopsis pericope as the query, from another Gospel
+* ``aland_vref``: a verse from another Gospel that tells the same event (the same pericope, or story
+  unit, in Aland's synopsis)
 * ``max_sim``: the highest cosine similarity of the query verse's text to a verse's text (BSB)
 
 Writes ``negatives_<model>.parquet`` (one row per pair), ``summary_<model>.csv`` (share of queries

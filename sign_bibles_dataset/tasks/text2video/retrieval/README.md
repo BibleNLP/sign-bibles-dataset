@@ -132,7 +132,8 @@ happens in the default candidate sets, comparing the English BSB text of each qu
 verses of its 9 negatives. The verse text is only a proxy: what we would want to know is whether a signed
 segment actually conveys the query's meaning, and the annotations do not capture that. They give each
 video or segment its verse references, nothing about what else it is relevant to. The code and the full
-report are in [`false_negatives/`](false_negatives/REPORT.md).
+report are in [`false_negatives/`](false_negatives/REPORT.md), with a
+[glossary](false_negatives/GLOSSARY.md) of the Bible and retrieval terms.
 
 
 * **Near-duplicates are rare.** At most 0.3% of queries have a negative whose verse text is nearly the
@@ -140,8 +141,8 @@ report are in [`false_negatives/`](false_negatives/REPORT.md).
   all-MiniLM-L6-v2, bge-base-en-v1.5 and Qwen3-Embedding-0.6B. A hand check of 48 flagged pairs found
   that 7 of 12 at 0.85 or more are real false negatives (relevance level 3), and they get rarer
   below that.
-* **Same-event parallels are rare.** Under 1% of queries have a negative from the same pericope in
-  the Aland Gospel synopsis.
+* **Same-event parallels are rare.** Under 1% of queries have a negative that tells the same event in
+  another Gospel (the same numbered story unit, or pericope, in Kurt Aland's Gospel synopsis).
 * **Thematic cross-references are common.** About 13% of queries have a negative that OpenBible's
   cross-references link to the query with 5 or more votes. These are thematic links, not retellings of
   the query verse, so they are not counted as relevant.

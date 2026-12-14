@@ -2,7 +2,7 @@
 Compare embedding models: how well verse similarity separates known parallels from random verse pairs.
 
 For each model (``measure.py`` run first with it, into the same ``--out``), reports the similarity of
-random verse pairs, AUC of Aland parallels, of cross-references and of hand-labelled same-content
+random verse pairs, AUC (the chance a pair from the group outscores a random pair) of Aland parallels, of cross-references and of hand-labelled same-content
 pairs (``hand_labels.csv``: level 3 against the other labelled pairs), the share of queries
 with a negative at 0.85 or more, and how much the models agree on which queries they flag.
 """

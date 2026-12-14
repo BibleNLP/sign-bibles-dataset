@@ -1,4 +1,9 @@
-"""Verse-to-verse relations (OpenBible cross-references, Aland synopsis), as line indices of ``vref.txt``."""
+"""
+Verse-to-verse relations, as line indices of ``vref.txt`` (see GLOSSARY.md for the terms).
+
+* OpenBible cross-references: reader-voted links between related verses.
+* Aland synopsis: Gospel verses that tell the same event, grouped by numbered pericope (story unit).
+"""
 
 from __future__ import annotations
 

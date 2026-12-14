@@ -1,6 +1,8 @@
 """
 What hard negatives mined by text similarity would look like, and parallels that cross splits (video task).
 
+Hard negatives are wrong answers chosen to resemble the query; mining picks them automatically.
+
 For each query, the 9 videos of its pool (same language and split, without the query verse) whose
 verses are most similar to the query verse stand in for mined hard negatives; their flags are compared
 with the random negatives' (``measure.py``). For each test verse, it also checks whether the same

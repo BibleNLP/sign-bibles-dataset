@@ -2,7 +2,8 @@
 
 Code to measure how often a retrieval task's negatives share content with the query verse (a Gospel
 parallel, a quotation, a repeated formula), and what mined hard negatives would change. The findings
-are in [REPORT.md](REPORT.md).
+are in [REPORT.md](REPORT.md); [GLOSSARY.md](GLOSSARY.md) explains the Bible and retrieval terms
+for readers who know one field but not the other.
 
 ## Rerun
 
