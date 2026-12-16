@@ -115,8 +115,8 @@ def resources():
         ("1 Samuel 17:54,57-58", ["1SA 17:54", "1SA 17:57", "1SA 17:58"]),
         (
             "Daniel 5:31-6:3",
-            ["DAN 5:31", "DAN 6:2", "DAN 6:3"],
-        ),  # special case, versification is weird
+            ["DAN 5:31", "DAN 6:1", "DAN 6:2", "DAN 6:3"],
+        ),  # English numbering; Original DAN 6:1-4 (see versification.py)
         (
             "GEN 6:3,5-22,7:1-24,8:1-22,9:1-17",
             [
@@ -222,7 +222,7 @@ def test_citation_to_text_and_vrefs(citation, expected_refs, resources):
     if missing_refs:
         pytest.skip(f"Skipping test because these refs are missing from vref_map: {missing_refs}")
 
-    expected_indices = sorted(vref_map[ref] for ref in expected_refs)
+    expected_indices = sorted({i for ref in expected_refs for i in vref_map[ref]})
     assert matched_indices == expected_indices, (
         f"citation: {citation}, \n expected {expected_refs}, \n with indices {expected_indices} \n got {matched_indices}"
     )

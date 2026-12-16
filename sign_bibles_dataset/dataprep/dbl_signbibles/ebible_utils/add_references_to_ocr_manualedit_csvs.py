@@ -38,11 +38,12 @@ def main():
                 bible_text, vrefs = citation_to_text_and_vrefs(
                     citation=row["text"],
                     vref_map=vref_map,
-                    bible_lines=bible_lines,
+                    bible_verses=bible_lines,
                     book_map=book_map,
                 )
                 return pd.Series({"bible_text": bible_text, "vrefs": vrefs})
-            except Exception:
+            except ValueError as e:  # no verses found for this citation
+                print(f"  {e}")
                 return pd.Series({"bible_text": None, "vrefs": None})
 
         result_df = df.join(df.apply(extract, axis=1))

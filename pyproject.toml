@@ -20,6 +20,7 @@ dependencies = [
     "requests",
     "langcodes[data]",
     "pytrec_eval-terrier",  # trec_eval, for the ranking evaluator
+    "sil-machine>=1.9",  # versification maps (English <-> Original) for the vref lookup
 ]
 
 [project.optional-dependencies]

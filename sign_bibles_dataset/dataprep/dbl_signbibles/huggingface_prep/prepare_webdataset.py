@@ -11,7 +11,7 @@ This script:
 """
 
 import argparse
-import datetime
+from datetime import datetime
 import io
 import json
 import logging
@@ -28,9 +28,14 @@ import langcodes
 import pandas as pd
 from tqdm import tqdm
 
+from sign_bibles_dataset.dataprep.dbl_signbibles.ebible_utils.versification import (
+    check_bible_versification,
+)
 from sign_bibles_dataset.dataprep.dbl_signbibles.ebible_utils.vref_lookup import (
+    BUNDLED_BIBLE_PATH,
     citation_to_text_and_vrefs,
     load_bible_lines,
+    load_vref_index,
     load_vref_map,
     repair_backwards_verse_range,
 )
@@ -400,10 +405,19 @@ def get_video_info_with_opencv(video_path: Path) -> dict:
     return video_opencv_info
 
 
+def resolve_bible_text_path(bible_text: Path | None, ebible_corpus_path: Path, ebible_version: str) -> Path:
+    """The verse-text file: the one given, else the bundled BSB for eng-engbsb, else eBible's file."""
+    if bible_text is not None:
+        return bible_text
+    if ebible_version == "eng-engbsb":
+        return BUNDLED_BIBLE_PATH
+    return ebible_corpus_path / "corpus" / f"{ebible_version}.txt"
+
+
 def build_transcripts(
     video_path: Path,
     bible_ref: str,
-    vref_map: dict[str, int],
+    vref_map: dict[str, tuple[int, ...]],
     bible_verses: list[str],
     ebible_version_metadata: dict[str, Any],
     total_frames: int,
@@ -495,8 +509,10 @@ def process_without_gui(args):
             f"eBible Corpus not found at {ebible_corpus_path}. Please clone it there or pass --ebible-corpus-path"
         )
 
-    vref_map = load_vref_map(ebible_corpus_path / "metadata" / "vref.txt")
-    bible_verses = load_bible_lines(ebible_corpus_path / "corpus" / f"{args.ebible_version}.txt")
+    vref_path = ebible_corpus_path / "metadata" / "vref.txt"
+    vref_map = load_vref_map(vref_path, versification=args.citation_versification)
+    bible_verses = load_bible_lines(resolve_bible_text_path(args.bible_text, ebible_corpus_path, args.ebible_version))
+    check_bible_versification(bible_verses, load_vref_index(vref_path))
     ebible_translations_df = pd.read_csv(ebible_corpus_path / "metadata" / "translations.csv")
 
     logger.info(
@@ -616,6 +632,21 @@ def main():
         type=str,
         help="Which Bible from the eBible corpus to use for verse texts",
         default="eng-engbsb",
+    )
+
+    parser.add_argument(
+        "--bible-text",
+        type=Path,
+        help=(
+            "Verse-text file to use instead of the eBible corpus file. Defaults to the bundled, "
+            "Original-versification BSB for eng-engbsb, since eBible's current file is not "
+            "(BibleNLP/ebible#69)."
+        ),
+    )
+    parser.add_argument(
+        "--citation-versification",
+        default="English",
+        help="Versification of the sign Bibles' verse citations (default: English)",
     )
 
     parser.add_argument("--output-dir", type=str, default="output", help="Output directory")

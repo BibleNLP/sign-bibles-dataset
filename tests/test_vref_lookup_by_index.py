@@ -53,14 +53,17 @@ def test_load_vref_map_is_quiet_and_does_not_need_daniel(tmp_path, capsys):
     """Regression: debug prints dumped the whole map and raised KeyError without DAN 6:1."""
     path = tmp_path / "vref.txt"
     path.write_text("GEN 1:1\nGEN 1:2\n", encoding="utf-8")
-    assert load_vref_map(path) == {"GEN 1:1": 0, "GEN 1:2": 1}
+    assert load_vref_map(path) == {"GEN 1:1": (0,), "GEN 1:2": (1,)}
     assert capsys.readouterr().out == ""
 
 
-def test_load_vref_map_aliases_daniel_5_31(tmp_path):
+def test_load_vref_map_maps_english_daniel_5_31_to_original_6_1(tmp_path):
+    """English DAN 5:31 is Original DAN 6:1; the old hand-made alias got DAN 6:1 wrong."""
     path = tmp_path / "vref.txt"
-    path.write_text("DAN 5:30\nDAN 6:1\n", encoding="utf-8")
-    assert load_vref_map(path)["DAN 5:31"] == 1
+    path.write_text("DAN 5:30\nDAN 6:1\nDAN 6:2\n", encoding="utf-8")
+    vref_map = load_vref_map(path)
+    assert vref_map["DAN 5:31"] == (1,)
+    assert vref_map["DAN 6:1"] == (2,)
 
 
 def test_sample_count_accepts_all():
