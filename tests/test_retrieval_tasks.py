@@ -154,6 +154,78 @@ def test_segments_are_numbered_by_start_frame_and_merge_duplicate_spans():
     assert segments["start_frame"].iloc[1] == 200
 
 
+# Malformed annotations seen in, or possible in, the published data. Reference strings are parsed into
+# vref.txt line numbers when the dataset is built (prepare_webdataset); these tests cover what reaches
+# the retrieval code when that went wrong.
+
+
+@pytest.mark.parametrize(
+    "transcripts_json",
+    [
+        pytest.param("[]", id="no transcripts, as published"),
+        pytest.param(transcripts((0, 100, [])), id="transcript with empty verse list"),
+    ],
+)
+def test_video_with_a_reference_but_no_verses_is_left_out(transcripts_json, caplog):
+    """The Estonian "MRK 8:31-1" (a range ending before it starts) was published with an empty transcript list."""
+    rows = [
+        {
+            "key": "eso_mrk_8_31-1",
+            "subset": "eso",
+            "transcripts_json": transcripts_json,
+            "metadata_json": json.dumps({"bible-ref": "MRK 8:31-1"}),
+        },
+        {"key": "eso_intro", "subset": "eso", "transcripts_json": "[]", "metadata_json": json.dumps({})},
+        video("eso_mrk_ok", MAT, segments=1) | {"metadata_json": json.dumps({"bible-ref": "MAT 1:1"})},
+    ]
+    with caplog.at_level("WARNING"):
+        videos, segments = units_from_metadata(pd.DataFrame(rows))
+    assert videos["video_key"].tolist() == segments["video_key"].tolist() == ["eso_mrk_ok"]
+    assert "no usable verses in 1 videos, e.g. eso_mrk_8_31-1" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param(-1, id="negative, would wrap to the last verse of vref.txt"),
+        pytest.param(len(VREF_NAMES), id="past the end"),
+        pytest.param("5", id="string"),
+        pytest.param(5.0, id="float"),
+        pytest.param(None, id="null"),
+        pytest.param(True, id="bool"),
+    ],
+)
+def test_bad_verse_entries_are_dropped_and_the_rest_kept(bad, caplog):
+    row = {"key": "ase_x", "subset": "ase", "transcripts_json": transcripts((0, 100, [MAT, bad]))}
+    with caplog.at_level("WARNING"):
+        videos, segments = units_from_metadata(pd.DataFrame([row]))
+    assert videos["vrefs"].tolist() == segments["vrefs"].tolist() == [frozenset({MAT})]
+    assert "bad verse entries in 1 videos" in caplog.text
+
+
+def test_verse_list_that_is_not_a_list_is_dropped(caplog):
+    row = {"key": "ase_x", "subset": "ase", "transcripts_json": transcripts((0, 100, MAT))}
+    with caplog.at_level("WARNING"):
+        videos, segments = units_from_metadata(pd.DataFrame([row]))
+    assert videos.empty and segments.empty
+    assert "bad verse entries in 1 videos" in caplog.text
+
+
+def test_backwards_frame_span_is_not_a_segment_but_its_verses_count_for_the_video(caplog):
+    row = {"key": "ase_x", "subset": "ase", "transcripts_json": transcripts((0, 100, [MAT]), (300, 200, [MAT + 1]))}
+    with caplog.at_level("WARNING"):
+        videos, segments = units_from_metadata(pd.DataFrame([row]))
+    assert segments["vrefs"].tolist() == [frozenset({MAT})]
+    assert videos["vrefs"].tolist() == [frozenset({MAT, MAT + 1})]
+    assert "backwards frame spans in 1 videos, e.g. ase_x" in caplog.text
+
+
+def test_published_metadata_shape_raises_no_warnings(metadata, caplog):
+    with caplog.at_level("WARNING"):
+        units_from_metadata(metadata.drop(index=metadata.index[-2]))  # all but the video without transcripts
+    assert caplog.text == ""
+
+
 # --- candidate sets --------------------------------------------------------------------
 
 
