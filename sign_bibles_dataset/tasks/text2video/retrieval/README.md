@@ -9,6 +9,11 @@ Draft implementation of the two retrieval tasks, built from dataset metadata onl
 
 Negatives never contain the query verse.
 
+**What counts as relevant.** A candidate is relevant when it signs the query verse, by its verse
+references. Each query has exactly one. A negative can still be related in meaning (another Gospel's
+telling of the same event, a quotation, a repeated formula); these are rare, and are measured below
+(see "False negatives and hard negatives").
+
 ## Which videos are candidates
 
 Most of the dataset is Chronological Bible Translation (CBT). Each CBT story comes as numbered parts:
@@ -76,6 +81,15 @@ python -m sign_bibles_dataset.tasks.text2video.retrieval.evaluate candidates.csv
 Results are reported per task, subset and split. With 10 candidates and one relevant, random ranking
 gives MRR of about 0.29 and recall@5 of 0.5.
 
+MRR, MAP, precision and recall count only the candidate that contains the verse. `NDCG@10` also takes
+graded relevance from a `relevance` column, if the candidates file has one, on the 0 to 3 scale of
+[`false_negatives/LABELLING.md`](false_negatives/LABELLING.md): 3 = contains the verse, 2 = tells the same
+event or has nearly the same wording (automatic flags), and a hand-judged level where the hand check
+covers the pair. `false_negatives/grade.py` adds that column (see
+[`false_negatives/`](false_negatives/README.md)). Without it, NDCG@10 gives 3 to the relevant candidate
+and 0 to the rest. The gain is linear (trec_eval's default: a candidate's gain is its grade). Report
+NDCG@10 next to MRR. (The `NDCG` column, without a cutoff, is binary like the other metrics.)
+
 ## On the published data (December 2026)
 
 Built from the metadata of all 1,653 shards of `bible-nlp/sign-bibles` (8,103 samples), with the
@@ -114,18 +128,21 @@ default seed:
 
 A random negative can still be relevant in meaning: another Gospel's telling of the same event, a
 quotation, or a repeated formula ("He who has an ear, let him hear"). We measured how often this
-happens in the default candidate sets (English BSB text of each query verse against the verses of its
-9 negatives). The verse text is only a proxy: what we would want to know is whether a signed segment
-actually conveys the query's meaning, and the annotations do not capture that. They give each video or
-segment its verse references, nothing about what else it is relevant to.
+happens in the default candidate sets, comparing the English BSB text of each query verse with the
+verses of its 9 negatives. The verse text is only a proxy: what we would want to know is whether a signed
+segment actually conveys the query's meaning, and the annotations do not capture that. They give each
+video or segment its verse references, nothing about what else it is relevant to. The code and the full
+report are in [`false_negatives/`](false_negatives/REPORT.md), with a
+[glossary](false_negatives/GLOSSARY.md) of the Bible and retrieval terms.
 
 
 * **Near-duplicates are rare.** At most 0.3% of queries have a negative whose verse text is nearly the
   same as the query's (sentence-embedding cosine similarity of 0.85 or more). The share is the same with
   all-MiniLM-L6-v2, bge-base-en-v1.5 and Qwen3-Embedding-0.6B. A hand check of 48 flagged pairs found
-  that about half of those at 0.85 or more are real false negatives, and none below 0.80.
-* **Same-event parallels are rare.** Under 1% of queries have a negative from the same pericope in
-  the Aland Gospel synopsis.
+  that 7 of 12 at 0.85 or more are real false negatives (relevance level 3), and they get rarer
+  below that.
+* **Same-event parallels are rare.** Under 1% of queries have a negative that tells the same event in
+  another Gospel (the same numbered story unit, or pericope, in Kurt Aland's Gospel synopsis).
 * **Thematic cross-references are common.** About 13% of queries have a negative that OpenBible's
   cross-references link to the query with 5 or more votes. These are thematic links, not retellings of
   the query verse, so they are not counted as relevant.
@@ -135,6 +152,9 @@ segment its verse references, nothing about what else it is relevant to.
 * The models disagree on borderline pairs (37 to 40% overlap), so similarity should suggest
   candidates for a check, not set relevance labels.
 
-Options, not yet implemented: graded relevance (parallels scored as partly relevant, with nDCG next to
-MRR) for evaluation, and mined, filtered hard negatives for training only. This concerns semantic
+Graded relevance is implemented (see "Evaluating"). On the default candidate sets it grades a negative 1
+or more for 95 of 24,609 video queries (0.4%; 67 from the automatic flags, the rest from hand labels), so
+random NDCG@10 is the same graded or not (0.456). It matters for
+systems that rank parallels highly, not for random ones. Mined, filtered hard negatives for training
+only are not implemented. This concerns semantic
 retrieval; searching for a particular sign would not have the problem, but OSB has no sign-level labels.

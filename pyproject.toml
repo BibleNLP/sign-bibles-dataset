@@ -77,6 +77,11 @@ tasks = [
     "jinja2",  # pandas DataFrame.to_latex in the results tables
     "sign-language-gloss-utils @ git+https://github.com/cleong110/sign-language-gloss-utils.git",
 ]
+# False-negative measurement for the retrieval tasks (tasks/text2video/retrieval/false_negatives).
+false-negatives = [
+    "fastembed>=0.6",
+    "matplotlib",  # plots.py
+]
 # Dataset statistics for the paper (data_analysis).
 analysis = [
     "opencv-python",
@@ -112,6 +117,7 @@ include = ["sign_bibles_dataset*"]
 
 [tool.setuptools.package-data]
 "sign_bibles_dataset.dataprep.dbl_signbibles.ebible_utils" = ["data/*"]
+"sign_bibles_dataset.tasks.text2video.retrieval.false_negatives" = ["*.csv", "*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
