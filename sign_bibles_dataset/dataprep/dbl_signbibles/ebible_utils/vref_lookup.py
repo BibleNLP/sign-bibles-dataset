@@ -82,6 +82,25 @@ def get_bible_verse_by_vref_index(vref_index: int, bible_path: Path | None = Non
     return bible_lines[vref_index]
 
 
+_BACKWARDS_RANGE = re.compile(r"(?<![\d:])(\d+):(\d+)-(\d+)(?![\d:])")
+
+
+def repair_backwards_verse_range(citation: str) -> str:
+    """
+    Read a range whose end verse comes before its start as running into the next chapter.
+
+    DBL's metadata drops the end chapter of some ranges that cross a chapter, e.g. the Estonian
+    "MRK 8:31-1", whose video shows "Markuse 8:31-9:1". This returns "MRK 8:31-9:1". Other
+    citations are returned unchanged.
+    """
+
+    def repair(match: re.Match) -> str:
+        chapter, start, end = (int(group) for group in match.groups())
+        return f"{chapter}:{start}-{chapter + 1}:{end}" if end < start else match.group(0)
+
+    return _BACKWARDS_RANGE.sub(repair, citation)
+
+
 def expand_compound_citations(citation: str) -> str:
     """
     Expand comma-separated verse ranges to include full book/chapter references,
