@@ -4,7 +4,14 @@ Score rankings of the published candidate sets, and produce the random baseline.
 Predictions are a CSV with ``query_id``, ``rank`` (0 = best) and
 ``candidate_id``, ranking the candidates listed for that query in the
 candidates file. Metrics are the same as for the within-video task; see
-``rank_segments_in_video/evaluate_predictions.py``.
+``rank_segments_in_video/evaluate_predictions.py``. They count only the candidate
+that contains the query verse as relevant.
+
+``NDCG@10`` also uses graded relevance when the candidates file has a ``relevance``
+column, on the 0-3 scale of ``false_negatives/LABELLING.md`` (3 = contains the verse;
+see ``false_negatives/grade.py``), so that ranking a parallel passage highly is not
+scored as a miss. Without that column it uses 3 for the relevant candidate and 0 for
+the rest. trec_eval's gain is linear: a candidate's gain is its grade.
 
 Usage:
     python -m sign_bibles_dataset.tasks.text2video.retrieval.evaluate candidates.csv predictions.csv --split test
@@ -18,12 +25,36 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
+import pytrec_eval
 
 from sign_bibles_dataset.tasks.text2video.rank_segments_in_video.evaluate_predictions import DEFAULT_KS, score_query
 
 logger = logging.getLogger(__name__)
 
 PREDICTION_COLUMNS = ["query_id", "rank", "candidate_id"]
+RELEVANCE = "relevance"
+NDCG_CUTOFF = 10
+CONTAINS_VERSE = 3  # the top relevance level, given to the candidate that contains the query verse
+
+
+def graded_ndcg(
+    rankings: Sequence[Sequence[str]], gains: Sequence[dict[str, int]], k: int = NDCG_CUTOFF
+) -> list[float]:
+    """
+    nDCG@k of each query, computed by trec_eval from graded relevance.
+
+    ``rankings[i]`` is query i's candidates, best first, without repeats; ``gains[i]`` maps each of its
+    candidates to a relevance grade. A query with an empty ranking scores 0.
+    """
+    # Candidates are named by position, as trec_eval breaks score ties by document id.
+    qrels, run = {}, {}
+    for i, (ranked, grades) in enumerate(zip(rankings, gains, strict=True)):
+        names = {candidate: f"c{j}" for j, candidate in enumerate(grades)}
+        qrels[str(i)] = {names[candidate]: int(grade) for candidate, grade in grades.items()}
+        if ranked:
+            run[str(i)] = {names[candidate]: float(len(ranked) - position) for position, candidate in enumerate(ranked)}
+    measured = pytrec_eval.RelevanceEvaluator(qrels, {f"ndcg_cut.{k}"}).evaluate(run)
+    return [measured[str(i)][f"ndcg_cut_{k}"] if str(i) in measured else 0.0 for i in range(len(gains))]
 
 
 def random_predictions(candidates: pd.DataFrame, seed: int = 0) -> pd.DataFrame:
@@ -59,17 +90,24 @@ def evaluate_rankings(
     ordered = predictions.sort_values("rank", kind="stable").drop_duplicates(["query_id", "candidate_id"])
     ranked_by_query = {query_id: list(group) for query_id, group in ordered.groupby("query_id")["candidate_id"]}
 
-    rows = []
+    graded = RELEVANCE in candidates.columns
+    if graded and candidates[RELEVANCE].isna().any():
+        raise ValueError(f"The {RELEVANCE!r} column has empty rows; rerun false_negatives/grade.py on this file")
+    rows, rankings, gains = [], [], []
     for query_id, group in candidates.groupby("query_id", sort=True):
         allowed = set(group["candidate_id"])
         relevant = set(group.loc[group["relevant"], "candidate_id"])
         ranked = [candidate for candidate in ranked_by_query.get(query_id, []) if candidate in allowed]
+        grades = group[RELEVANCE] if graded else group["relevant"].astype(int) * CONTAINS_VERSE
+        rankings.append(ranked)
+        gains.append(dict(zip(group["candidate_id"], grades, strict=True)))
         first = group.iloc[0]
         rows.append(
             {"task": first["task"], "subset": first["subset"], "split": first["split"],
              "answered": query_id in ranked_by_query, **score_query(ranked, relevant, ks)}
         )  # fmt: skip
     per_query = pd.DataFrame(rows)
+    per_query[f"NDCG@{NDCG_CUTOFF}"] = graded_ndcg(rankings, gains)
     unanswered = int((~per_query["answered"]).sum())
     if unanswered:
         logger.warning("%d queries have no predictions and score 0", unanswered)

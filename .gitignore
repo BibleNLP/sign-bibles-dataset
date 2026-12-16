@@ -184,11 +184,13 @@ output/
 
 downloads/**
 *.csv
+!sign_bibles_dataset/tasks/text2video/retrieval/false_negatives/hand_labels.csv
 *.zip
 downloads
 sign-bibles-dataset
 *.mp4
 *.png
+!sign_bibles_dataset/tasks/text2video/retrieval/false_negatives/figures/*.png
 *.json
 *.tar
 *.npz
