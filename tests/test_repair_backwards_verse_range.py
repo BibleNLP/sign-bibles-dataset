@@ -34,5 +34,8 @@ def test_repaired_reference_finds_the_verses():
     _, vrefs = citation_to_text_and_vrefs(
         repair_backwards_verse_range("MRK 8:31-1"), vref_map, load_bible_lines(BUNDLED_BIBLE_PATH)
     )
-    assert vrefs == list(range(vref_map["MRK 8:31"], vref_map["MRK 9:1"] + 1))
+    # load_vref_map gives each reference a tuple of vref.txt lines (split verses have two).
+    (first,) = vref_map["MRK 8:31"]
+    (last,) = vref_map["MRK 9:1"]
+    assert vrefs == list(range(first, last + 1))
     assert len(vrefs) == 9  # MRK 8:31-38 and 9:1
