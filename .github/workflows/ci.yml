@@ -31,12 +31,9 @@ jobs:
       # Undefined names and syntax errors only. The full rule set in
       # pyproject.toml still reports ~220 older findings; tighten this as
       # they are cleaned up.
-      # isl_gospel_processing.py is exempt for now: process_video_onmount
-      # uses two names that are never defined.
       - name: Ruff (errors that break at runtime)
         run: >
           ruff check . --select E9,F63,F7,F82
-          --per-file-ignores "sign_bibles_dataset/dataprep/isl/isl_gospel_processing.py:F821"
 
       - name: Ruff (full rules on the tests)
         run: ruff check tests

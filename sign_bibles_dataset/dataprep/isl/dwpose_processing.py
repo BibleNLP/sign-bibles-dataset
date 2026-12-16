@@ -187,7 +187,7 @@ def generate_mask_and_pose_video_streams(id):
       cap = cv2.VideoCapture(f"./{id}.mp4")
       width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
       height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-      fps = int(cap.get(cv2.CAP_PROP_FPS))
+      fps = cap.get(cv2.CAP_PROP_FPS)
       cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
       # print(f"about to trim! Width: {width}, Height: {height}, FPS: {fps}")
@@ -233,7 +233,7 @@ def generate_mask_and_pose_video_files(id):
       cap = cv2.VideoCapture(f"./{id}.mp4")
       width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
       height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-      fps = int(cap.get(cv2.CAP_PROP_FPS))
+      fps = cap.get(cv2.CAP_PROP_FPS)
       cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
       # print(f"about to trim! Width: {width}, Height: {height}, FPS: {fps}")
@@ -269,7 +269,7 @@ def generate_pose_files_v2(id):
       cap = cv2.VideoCapture(f"/content/isl_gospel_videos/{id}.mp4")
       # width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
       # height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-      # fps = int(cap.get(cv2.CAP_PROP_FPS))
+      # fps = cap.get(cv2.CAP_PROP_FPS)
       cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
 

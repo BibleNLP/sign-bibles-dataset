@@ -131,6 +131,9 @@ line-length = 120
 # Target Python version. Ruff will use this to enable/disable rules.
 # Adjust to your project's Python version (e.g., "py38", "py39", "py310", "py311")
 target-version = "py312" # Example: adjust this to your actual Python version
+# Colab notebooks from the ISL pipeline run shell commands in bare cells ("ls /content/"),
+# which are not Python.
+extend-exclude = ["sign_bibles_dataset/dataprep/isl/docs/*.ipynb"]
 
 [tool.ruff.lint]
 # List of linter rules to enable.
