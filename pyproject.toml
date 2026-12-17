@@ -1,0 +1,193 @@
+[project]
+name = "sign-bibles-dataset"
+description = "Code for generating the Sign-Bibles Dataset"
+version = "0.0.1"
+authors = [
+    { name = "Colin Leong", email = "cleong1@udayton.edu" },
+    { name = "Joshua Nemecek", email = "joshua.nemecek@avodah.com" },
+    { name = "Joel Matthew", email = "mail@joelmath.io" },
+    { name = "Kavitha Raju", email = "Kavitha.Raju@bridgeconn.com" },
+]
+readme = "README.md"
+requires-python = ">=3.10"
+# The base install is what the retrieval-task code and the tests need.
+# Everything heavier is an extra, e.g.  pip install -e ".[dataprep,dev]"
+dependencies = [
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "tqdm",
+    "requests",
+    "langcodes[data]",
+    "pytrec_eval-terrier",  # trec_eval, for the ranking evaluator
+    "sil-machine>=1.9",  # versification maps (English <-> Original) for the vref lookup
+]
+
+[project.optional-dependencies]
+# Downloading from DBL and building/uploading the Hugging Face dataset.
+dataprep = [
+    "opencv-python",
+    "boto3",
+    "beautifulsoup4",
+    "python-dotenv",
+    "huggingface_hub",
+    "webdataset",
+    "datasets",
+    "pose-format",
+    "pympi-ling",
+    "sign_language_segmentation @ git+https://github.com/sign-language-processing/segmentation",
+]
+# Verse-reference OCR and the manual-edit tools (huggingface_prep/ocr).
+ocr = [
+    "opencv-python",
+    "easyocr",
+    "pytesseract",
+    "gradio",
+    "streamlit",
+    "matplotlib",
+]
+# DWPose / mask generation (sign_segmentation). The vendored `annotator`
+# package (DWPose) is not on PyPI and must be on PYTHONPATH.
+pose = [
+    "opencv-python",
+    "torch",
+    "matplotlib",
+    "autodistill-yolov8",
+]
+# Indian Sign Language pipeline (dataprep/isl).
+isl = [
+    "opencv-python",
+    "torch",
+    "mediapipe",
+    "ffmpeg-python",
+    "webdavclient3",
+    "boto3",
+    "python-dotenv",
+    "webdataset",
+    "matplotlib",
+    "scikit-learn",
+]
+# Retrieval and sign-spotting tasks.
+tasks = [
+    "datasets",
+    "pose-format",
+    "scipy",
+    "torchvision",
+    "wandb",
+    "jinja2",  # pandas DataFrame.to_latex in the results tables
+    "sign-language-gloss-utils @ git+https://github.com/cleong110/sign-language-gloss-utils.git",
+]
+# False-negative measurement for the retrieval tasks (tasks/text2video/retrieval/false_negatives).
+false-negatives = [
+    "fastembed>=0.6",
+    "matplotlib",  # plots.py
+]
+# Dataset statistics for the paper (data_analysis).
+analysis = [
+    "opencv-python",
+    "datasets",
+    "pose-format",
+    "scikit-learn",
+    "insightface",
+    "deepface",
+    "brisque",
+    "pillow",
+    "matplotlib",
+    "seaborn",
+    "plotly",
+    "altair",
+    "supervenn",
+]
+dev = [
+    "pytest",
+    "ruff",
+    # imported by the code under test
+    "huggingface_hub",
+    "boto3",
+    "datasets",
+    "opencv-python-headless",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["sign_bibles_dataset*"]
+
+[tool.setuptools.package-data]
+"sign_bibles_dataset.dataprep.dbl_signbibles.ebible_utils" = ["data/*"]
+"sign_bibles_dataset.tasks.text2video.retrieval.false_negatives" = ["*.csv", "*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+
+[tool.ruff]
+# The `line-length` argument is for both formatter and linter.
+# Set to 120 to match your previous Black/Pylint configuration.
+line-length = 120
+
+# Target Python version. Ruff will use this to enable/disable rules.
+# Adjust to your project's Python version (e.g., "py38", "py39", "py310", "py311")
+target-version = "py312" # Example: adjust this to your actual Python version
+# Colab notebooks from the ISL pipeline run shell commands in bare cells ("ls /content/"),
+# which are not Python.
+extend-exclude = ["sign_bibles_dataset/dataprep/isl/docs/*.ipynb"]
+
+[tool.ruff.lint]
+# List of linter rules to enable.
+# "I" is for isort-compatible import sorting.
+# "D" is for pydocstyle (docstring style). You might need to refine 'ignore'
+# or disable specific 'D' rules if they conflict with 'docformatter' or your style.
+# See [https://docs.astral.sh/ruff/rules/](https://docs.astral.sh/ruff/rules/) for a full list and descriptions.
+select = [
+    "E",  # Error
+    "F",  # Pyflakes
+    "I",  # isort (import sorting)
+    "W",  # Warning
+    "C",  # Complexity
+    "N",  # Naming conventions
+    "D",  # pydocstyle (docstring style)
+    "UP", # pyupgrade
+    "B",  # Bugbear
+    "A",  # flake8-builtins
+    "T",  # flake8-bandit
+    "Q",  # flake8-quotes
+    # "ANN", # flake8-annotations
+    # "ERA", # eradicate (commented out code)
+    "RUF", # Ruff specific rules
+]
+
+
+# Set specific rule ignores or per-file ignores if needed.
+# This replaces the Pylint 'disable' list.
+ignore = [
+    "D100",  # Missing module docstring (C0114 in Pylint)
+    "D101",  # Missing class docstring (C0115 in Pylint)
+    "D102",  # Missing docstring in public method
+    "D103",  # Missing function or method docstring (C0116 in Pylint)
+    "D104",  # Missing docstring in public package
+    "D105",  # Missing docstring in magic method
+    "D107",  # Missing docstring in `__init__`
+    "TD001", # TODO found (W0511 in Pylint - Ruff uses T for todo)
+    "G004",  # Logging call uses f-string (W1203 in Pylint)
+    "D203",  # If you prefer D211 (no blank line before class)
+    "D205",  # 1 blank line required between summary line and description
+    "D212",  # If you prefer D213 (summary on second line)
+    "D400",  # First line should end with a period
+    "D401",  # First line of docstring should be in imperative mood:
+    "D415",  # First line should end with a period, question mark, or exclamation point
+    "D417",  # Missing argument descriptions in the docstring
+    "T201",  # `print` found
+    # "UP007", # Use `X | Y` for type annotations
+    "E501", # Line too long
+    "B008", # Do not perform function call `typer.Option` in argument defaults; instead, perform the call within the function, or read the default from a module-level singleton variable
+    "C901", # `run_metrics_full_distance_matrix_batched_parallel` is too complex (12 > 10)
+]
+
+# This tells Ruff about your project's top-level modules.
+[tool.ruff.lint.isort]
+known-first-party = ["sign_bibles_dataset"]
+
+[tool.ruff.format]
